@@ -39,7 +39,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', vol: 70, scan: true, smooth: false, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 const saveSettings = () => store.set('vp.settings', S);
@@ -491,8 +491,8 @@ bindSelect('optRegion', 'region', () => { applyRegion(); toast(S.region === 'PAL
 bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
 bindSelect('optTouch', 'touch', () => { applyTouch(); updatePadUi(); });
 bindSelect('optFold', 'fold', () => { if (typeof onOrientation === 'function') { onOrientation(); queueLayout(); } });
-bindCheck('optScan', 'scan', () => $('tv').classList.toggle('scan', S.scan));
-bindCheck('optSmooth', 'smooth', () => $('tv').classList.toggle('smooth', S.smooth));
+bindSelect('optLook', 'look', () => { applyLook(); drawFrame(); });
+bindSelect('optFoldFit', 'foldFit', () => queueLayout());
 bindCheck('optBoth', 'both', () => { updatePadUi(); renderPort(); });
 bindCheck('optSwap', 'swap', () => { updatePadUi(); renderPort(); });
 /* joystick port switch (toolbar and play mode): '1', '2' or 'both' */
@@ -515,7 +515,6 @@ $('btnGamePort').onclick = () => setPort(portMode() === '1' ? '2' : '1');
 renderPort();
 bindCheck('optSpaceFire', 'spaceFire', updatePadUi);
 $('optVol').value = S.vol; $('optVol').oninput = e => { S.vol = +e.target.value; saveSettings(); };
-$('tv').classList.toggle('scan', S.scan); $('tv').classList.toggle('smooth', S.smooth);
 
 /* ---------------- transport ---------------- */
 function togglePause() {
@@ -585,20 +584,20 @@ function foldSplit() {
   return null;
 }
 function layoutFold(c, s) {
-  const cs = getComputedStyle(c), m = 8;
-  const pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
-  const W = c.clientWidth, availW = W - pl - pr;
-  const fit = top => { const h = Math.max(60, s.foldTop - m - top); const tvh = Math.min(h, availW * 0.75); return { top, h, tvh, tvw: tvh * 4 / 3 }; };
-  let t = fit(Math.max(s.top + m, pt));
-  if ((W - t.tvw) / 2 < 104 + Math.max(pl, pr)) t = fit(Math.max(s.top + m, pt) + 48);   // keep the corner buttons clear
-  const ctlTop = s.foldBottom + m, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
+  const cs = getComputedStyle(c);
+  const inL = Math.max(0, parseFloat(cs.paddingLeft) - 8), inR = Math.max(0, parseFloat(cs.paddingRight) - 8);
+  const inT = Math.max(0, parseFloat(cs.paddingTop) - 8), pb = parseFloat(cs.paddingBottom);
+  const W = c.clientWidth, top = Math.max(s.top, inT), boxH = Math.max(60, s.foldTop - top), boxW = W - inL - inR;
+  // Fill: the picture takes the whole top half (stretched sideways). Keep: largest 4:3 picture that fits.
+  let tvw = boxW, tvh = boxH;
+  if (S.foldFit === 'keep') { tvh = Math.min(boxH, boxW * 0.75); tvw = tvh * 4 / 3; }
+  const ctlTop = s.foldBottom + 8, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
   const pad = Math.round(Math.max(96, Math.min(170, ctlH * 0.8, W * 0.3))), fire = Math.round(pad * 0.72);
-  c.style.setProperty('--tvw', Math.floor(t.tvw) + 'px');
-  c.style.setProperty('--tvtop', Math.round(t.top + (t.h - t.tvh) / 2) + 'px');
-  c.style.setProperty('--ctltop', Math.round(ctlTop) + 'px');
-  c.style.setProperty('--ctlh', Math.round(ctlH) + 'px');
-  c.style.setProperty('--pad', pad + 'px');
-  c.style.setProperty('--fire', fire + 'px');
+  const set = (k, v) => c.style.setProperty(k, Math.round(v) + 'px');
+  tvw = Math.floor(tvw); tvh = Math.floor(tvh);
+  set('--tvw', tvw); set('--tvh', tvh); set('--tvleft', inL + (boxW - tvw) / 2); set('--tvtop', top + (boxH - tvh) / 2);
+  set('--ctltop', ctlTop); set('--ctlh', ctlH); set('--pad', pad); set('--fire', fire);
+  set('--btntop', ctlTop + Math.max(0, ctlH / 2 - 20 - 56));   // exit and joystick buttons above the 1 / 2 / ENTER keys
   c.classList.add('lay-fold');
   c.dataset.fold = s.source;
 }
@@ -729,6 +728,21 @@ $('btnLoad').onclick = () => {
 /* ---------------- main loop ---------------- */
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 const img = new ImageData(new Uint8ClampedArray(emu.fb.buffer), VP_W, VP_H);
+const fbBytes = new Uint8Array(emu.fb.buffer);
+/* picture style: the CRT looks are drawn by the WebGL shader on #crt; the others use the plain 2D canvas */
+let crt = null, crtOn = false;
+try { crt = new CrtRenderer($('crt')); crt.onlost = () => { crt = null; applyLook(); }; } catch (e) { crt = null; }
+function applyLook() {
+  const look = S.look, wantCrt = (look === 'crt' || look === 'crtflat') && !!crt;
+  crtOn = wantCrt;
+  if (crt) crt.setCurve(look === 'crt' ? 1 : 0);
+  $('crt').hidden = !wantCrt; $('screen').hidden = wantCrt;
+  $('tv').classList.toggle('scan', look === 'scan' || ((look === 'crt' || look === 'crtflat') && !crt));
+  $('tv').classList.toggle('smooth', look === 'smooth');
+}
+function drawFrame() { if (crtOn) crt.draw(fbBytes); else ctx.putImageData(img, -9, -5); }
+if (window.ResizeObserver) new ResizeObserver(() => { if (crtOn) drawFrame(); }).observe($('crt'));
+applyLook();
 let last = performance.now(), acc = 0, frames = 0, fpsT = last;
 function frame(t) {
   requestAnimationFrame(frame);
@@ -738,7 +752,7 @@ function frame(t) {
   const fd = 1000 / emu.fps; let n = 0;
   while (acc >= fd && n < 4) { pollInput(); emu.runFrame(); pushAudio(); acc -= fd; n++; frames++; }
   if (n === 4) acc = 0;
-  if (n) ctx.putImageData(img, -9, -5);
+  if (n) drawFrame();
   if (t - fpsT >= 1000) { $('chipFps').textContent = Math.round(frames * 1000 / (t - fpsT)) + ' fps'; frames = 0; fpsT = t; }
 }
 

@@ -37,6 +37,7 @@ The site is a single self-contained `index.html` built from the files in `src/`:
 | --- | --- |
 | `src/core.js` | 8048 CPU, 8244/8245 video and sound, EF9340/41 Videopac+ chip, cartridge banking |
 | `src/charsets.js` | 8244 and EF9341 character tables |
+| `src/crt.js` | CRT picture: WebGL shader with scanlines, phosphor mask, bloom and curved glass, after Timothy Lottes' public-domain CRT shader |
 | `src/ui.js` | Page logic: loading files, controllers, touch controls, audio, save states |
 | `src/template.html` | Page layout and styles |
 | `src/demo.js` | Built-in controller test that runs when no BIOS is loaded |

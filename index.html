@@ -224,7 +224,10 @@ body.gaming { overflow: hidden; }
 .console.game.lay-side .tv { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 /* half-folded: picture centred in the top half, controls across the bottom half (positions from layoutFold) */
 .console.game.lay-fold { display: block; }
-.console.game.lay-fold .tv { position: absolute; top: var(--tvtop); left: calc(50% - var(--tvw) / 2); }
+.console.game.lay-fold .tv { position: absolute; top: var(--tvtop); left: var(--tvleft); width: var(--tvw); height: var(--tvh); }
+.console.game.lay-fold .tv canvas { width: 100%; height: 100%; aspect-ratio: auto; }
+.console.game.lay-fold .game-exit { top: var(--btntop); left: calc(50% - 72px); }
+.console.game.lay-fold .game-port { top: var(--btntop); left: calc(50% - 20px); right: auto; }
 .console.game.lay-fold .touchpad { position: absolute; top: var(--ctltop); height: var(--ctlh); width: auto; max-width: none; padding: 0;
   left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); display: flex; align-items: center; justify-content: space-between; }
 .console.game.lay-fold .touch-mid { grid-auto-flow: column; }
@@ -289,6 +292,7 @@ body.gaming { overflow: hidden; }
       <button class="btn game-port" id="btnGamePort" type="button" title="Tap to switch joystick">Joy 1+2</button>
       <div class="tv scan" id="tv">
         <canvas id="screen" width="320" height="240" aria-label="Game screen"></canvas>
+        <canvas id="crt" aria-label="Game screen" hidden></canvas>
         <div class="screen-note" id="soundNote">Tap, click or press a key to turn on sound</div>
         <div class="paused-badge" id="pausedBadge" hidden><span>PAUSED</span></div>
       </div>
@@ -365,19 +369,22 @@ body.gaming { overflow: hidden; }
 
       <section class="panel" aria-labelledby="hSet">
         <details class="fold" open data-mobile-closed><summary><h2 id="hSet">Display and sound</h2></summary><div class="fold-body">
+        <label class="field" for="optLook"><span>Picture</span>
+          <select id="optLook"><option value="crt">CRT television (curved)</option><option value="crtflat">CRT monitor (flat)</option><option value="scan">Simple scanlines</option><option value="sharp">Sharp pixels</option><option value="smooth">Smooth</option></select></label>
         <label class="field" for="optRegion"><span>TV standard</span>
           <select id="optRegion"><option value="PAL">PAL, 50 Hz (Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
         <label class="field" for="optPlus"><span>Videopac+ chip</span>
           <select id="optPlus"><option value="auto">Auto, from BIOS</option><option value="on">On (G7400)</option><option value="off">Off (G7000)</option></select></label>
         <label class="field" for="optFold"><span>Half-folded layout</span>
           <select id="optFold"><option value="auto">Auto, when Safari reports the fold</option><option value="on">Split whenever sideways</option><option value="off">Off</option></select></label>
+        <label class="field" for="optFoldFit"><span>Picture when half-folded</span>
+          <select id="optFoldFit"><option value="fill">Fill the top half</option><option value="keep">Keep the 4:3 shape</option></select></label>
         <p class="hint">For phones like the iPhone Duo: picture on the top half, controls on the bottom half. Auto needs the Device Posture API and Viewport Segments API feature flags in Safari's advanced settings.</p>
         <label class="field" for="optTouch"><span>Touch controls</span>
           <select id="optTouch"><option value="auto">Auto</option><option value="on">Show</option><option value="off">Hide</option></select></label>
         <label class="field" for="optVol"><span>Volume</span><input type="range" id="optVol" min="0" max="100" step="1"></label>
         <div class="checks">
-          <label class="check"><input type="checkbox" id="optScan"><span>CRT scanlines</span></label>
-          <label class="check"><input type="checkbox" id="optSmooth"><span>Smooth scaling</span></label>
+
         </div>
       </div></details>
       </section>
@@ -1240,6 +1247,136 @@ class Videopac {
 
 if (typeof module !== 'undefined') module.exports = { Videopac, VideopacPlus, VP_W, VP_H, vpCrc32 };
 
+/* ==========================================================================
+   CRT renderer (WebGL)
+   Shader written after Timothy Lottes' public-domain "CRT-styled scan-line
+   shader": gaussian beam profile across each scanline, gaussian horizontal
+   filtering, aperture-grille phosphor mask and bloom, plus a beam whose
+   width grows with brightness (bright lines bloom into the dark gap between
+   lines, as on a real tube), optional screen curvature, rounded corners and
+   vignette. Works in linear light (gamma 2) for correct blending.
+   ========================================================================== */
+class CrtRenderer {
+  constructor(canvas) {
+    const opts = { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false };
+    const gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+    if (!gl) throw new Error('WebGL is not available');
+    this.gl = gl; this.canvas = canvas; this.curve = 1; this.lost = false;
+    const vs = 'attribute vec2 aPos; varying vec2 vUV; void main(){ vUV = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }';
+    const fs = `
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uSrc;      // texture size (340 x 250 emulator frame)
+uniform vec4 uCrop;     // visible part of the frame: x, y, width, height in texels
+uniform float uCurve;   // 0 = flat monitor, 1 = curved TV glass
+uniform float uMask;    // phosphor mask strength
+uniform float uScanK;   // scanline sharpness (lowered when the picture is small, to avoid moire)
+uniform float uBoost;   // brightness compensation for mask and scanline gaps
+varying vec2 vUV;
+
+vec3 lin(vec3 c) { return c * c; }
+vec3 fetch(vec2 pos, vec2 off) {
+  vec2 p = floor(pos * uCrop.zw + off) + 0.5;
+  if (p.x < 0.0 || p.y < 0.0 || p.x > uCrop.z || p.y > uCrop.w) return vec3(0.0);
+  return lin(texture2D(uTex, (p + uCrop.xy) / uSrc).rgb);
+}
+vec2 dist(vec2 pos) { pos *= uCrop.zw; return -((pos - floor(pos)) - 0.5); }
+float gaus(float x, float scale) { return exp2(scale * x * x); }
+vec3 horz3(vec2 pos, float off, float s) {
+  vec3 b = fetch(pos, vec2(-1.0, off)), c = fetch(pos, vec2(0.0, off)), d = fetch(pos, vec2(1.0, off));
+  float dx = dist(pos).x, wb = gaus(dx - 1.0, s), wc = gaus(dx, s), wd = gaus(dx + 1.0, s);
+  return (b * wb + c * wc + d * wd) / (wb + wc + wd);
+}
+vec3 horz5(vec2 pos, float off, float s) {
+  vec3 a = fetch(pos, vec2(-2.0, off)), b = fetch(pos, vec2(-1.0, off)), c = fetch(pos, vec2(0.0, off)),
+       d = fetch(pos, vec2(1.0, off)), e = fetch(pos, vec2(2.0, off));
+  float dx = dist(pos).x;
+  float wa = gaus(dx - 2.0, s), wb = gaus(dx - 1.0, s), wc = gaus(dx, s), wd = gaus(dx + 1.0, s), we = gaus(dx + 2.0, s);
+  return (a * wa + b * wb + c * wc + d * wd + e * we) / (wa + wb + wc + wd + we);
+}
+// beam profile across a scanline; brighter channels get a wider beam
+vec3 beam(vec3 c, float dy) {
+  vec3 scale = mix(vec3(-12.0), vec3(-4.5), sqrt(clamp(c, 0.0, 1.0))) * uScanK;
+  return c * exp2(scale * dy * dy);
+}
+vec3 tri(vec2 pos) {
+  float dy = dist(pos).y;
+  return beam(horz3(pos, -1.0, -3.0), dy - 1.0) + beam(horz5(pos, 0.0, -3.0), dy) + beam(horz3(pos, 1.0, -3.0), dy + 1.0);
+}
+vec3 bloom(vec2 pos) {
+  float dy = dist(pos).y;
+  vec3 a = horz5(pos, -1.0, -1.5), b = horz5(pos, 0.0, -1.5), c = horz5(pos, 1.0, -1.5);
+  return a * gaus(dy - 1.0, -2.0) + b * gaus(dy, -2.0) + c * gaus(dy + 1.0, -2.0);
+}
+vec2 warp(vec2 pos) {
+  pos = pos * 2.0 - 1.0;
+  pos *= vec2(1.0 + pos.y * pos.y * 0.031 * uCurve, 1.0 + pos.x * pos.x * 0.041 * uCurve);
+  return pos * 0.5 + 0.5;
+}
+vec3 mask(vec2 frag) {            // aperture grille: vertical red, green, blue stripes, 3 device pixels per triad
+  float x = fract(frag.x / 3.0);
+  vec3 m = vec3(0.55);
+  if (x < 0.3333) m.r = 1.45; else if (x < 0.6667) m.g = 1.45; else m.b = 1.45;
+  return mix(vec3(1.0), m, uMask);
+}
+void main() {
+  vec2 pos = warp(vUV);
+  vec3 col = tri(pos) + bloom(pos) * 0.12;
+  col *= mask(gl_FragCoord.xy) * uBoost;
+  // rounded corners of the tube and a soft vignette
+  vec2 q = abs(pos * 2.0 - 1.0);
+  vec2 r = max(q - (1.0 - 0.06 * uCurve), 0.0) / max(0.06 * uCurve, 1e-4);
+  float corner = uCurve > 0.0 ? 1.0 - smoothstep(0.86, 1.0, length(r)) : 1.0;
+  float edge = step(q.x, 1.0) * step(q.y, 1.0);
+  vec2 v = pos * (1.0 - pos);
+  float vig = pow(clamp(v.x * v.y * 16.0, 0.0, 1.0), 0.08 + 0.1 * uCurve);
+  gl_FragColor = vec4(sqrt(max(col, 0.0)) * corner * edge * vig, 1.0);
+}`;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('CRT shader: ' + gl.getShaderInfoLog(s)); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('CRT shader link failed');
+    gl.useProgram(prog);
+    this.u = {};
+    for (const n of ['uTex', 'uSrc', 'uCrop', 'uCurve', 'uMask', 'uScanK', 'uBoost']) this.u[n] = gl.getUniformLocation(prog, n);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VP_W, VP_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.uniform1i(this.u.uTex, 0);
+    gl.uniform2f(this.u.uSrc, VP_W, VP_H);
+    gl.uniform4f(this.u.uCrop, 9, 5, 320, 240);
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; if (this.onlost) this.onlost(); });
+  }
+  setCurve(c) { this.curve = c; }
+  resize() {
+    const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return dpr;
+  }
+  draw(bytes) {
+    if (this.lost) return;
+    const gl = this.gl, dpr = this.resize(), h = this.canvas.height;
+    gl.viewport(0, 0, this.canvas.width, h);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, VP_W, VP_H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    const perLine = h / 240;                                   // device pixels per scanline
+    gl.uniform1f(this.u.uCurve, this.curve);
+    gl.uniform1f(this.u.uScanK, Math.max(0.25, Math.min(1, (perLine - 1) / 2)));
+    gl.uniform1f(this.u.uMask, dpr >= 1.5 ? 0.8 : 0.45);
+    gl.uniform1f(this.u.uBoost, 1.55);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}
+
 </script>
 <script>
 const DEMO_BIOS = Uint8Array.from(atob('BBAAkwAAAJMAAAAAAAAAABU1I7c5uKAjAJC4oyNPkLjAIwGQuNAjAZC4wSMBkLjRIwGQuMIjAZC40iMBkLjDIwGQuNMjAZC4xCMBkLjUIwGQuMUjAZC41SMBkLjGIwGQuNYjAZC4xyMBkLjXIwGQuMgjAZC42CMBkLjgI/+QuOkj/5C4ECMskLgRIzCQuBIjUpC4EyMNkLgUIyyQuBUjOpC4FiOikLgXIwyQuBgjLJC4GSNEkLgaI0qQuBsjDJC4HCMskLgdI06QuB4jEpC4HyMNkLggIyyQuCEjWJC4IiOakLgjIwyQuCQjLJC4JSNikLgmI6KQuCcjDJC4KCMskLgpI2yQuCojspC4KyMMkLhAI1CQuEEjHpC4QiPIkLhDIw6QuEYjkJC4RyMOkLhKIziQuEsjD5C4TiOgkLhPIw6QuFAjUJC4USNekLhSI3iQuFMjDpC4ViOIkLhXIw6QuFoj8JC4WyMOkLheI9CQuF8jDpC4YCNwkLhhIx6QuGIjaJC4YyMGkLhmI1iQuGcjBpC4aiOQkLhrIwaQuG4jaJC4byMGkLhwI7CQuHEjHpC4ciOgkLhzIw6QuHYjOJC4dyMOkLh6IwiQuHsjD5C4fiMAkLh/Iw+QuDwjsJC4PSNekLg+IwiQuD8jDJC4gCM8kLiBI36QuIIj25C4gyP/kLiEI/+QuIUj25C4hiNmkLiHIzyQuli7jLwMRCgAAAAAAAAAAAAAAAAAuKGAciqAcjJELbigIwiQI/85CK4j+zkjAToIXq6/AP86CpJbR3dTB9MHrf/n5+dtrERhH//TBpZHI7c5/hJpy8v+Um4bG/5ycsr+MnYauAD7kLgB+pC4Av6SnCMokLinI/CQuKgj8JC4qSPwkLiqI6qQRKQjEJC4qiMAkLg+/OOQuD/8A0DjkLigIyiQRCgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqLC4wMjQ2ODo8AgQCBAYICgwOEBIUFhgaHB4gIiQmKCosLjAyNDY4Ojw+AAIEPAgCAgICAgICAgICAgICAgICA0NDQ0NDQ0NDQ0NDQwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNDQ0MDQwMDAwMDAwMDAwMDAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=='), c => c.charCodeAt(0));
@@ -1284,7 +1421,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', vol: 70, scan: true, smooth: false, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 const saveSettings = () => store.set('vp.settings', S);
@@ -1736,8 +1873,8 @@ bindSelect('optRegion', 'region', () => { applyRegion(); toast(S.region === 'PAL
 bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
 bindSelect('optTouch', 'touch', () => { applyTouch(); updatePadUi(); });
 bindSelect('optFold', 'fold', () => { if (typeof onOrientation === 'function') { onOrientation(); queueLayout(); } });
-bindCheck('optScan', 'scan', () => $('tv').classList.toggle('scan', S.scan));
-bindCheck('optSmooth', 'smooth', () => $('tv').classList.toggle('smooth', S.smooth));
+bindSelect('optLook', 'look', () => { applyLook(); drawFrame(); });
+bindSelect('optFoldFit', 'foldFit', () => queueLayout());
 bindCheck('optBoth', 'both', () => { updatePadUi(); renderPort(); });
 bindCheck('optSwap', 'swap', () => { updatePadUi(); renderPort(); });
 /* joystick port switch (toolbar and play mode): '1', '2' or 'both' */
@@ -1760,7 +1897,6 @@ $('btnGamePort').onclick = () => setPort(portMode() === '1' ? '2' : '1');
 renderPort();
 bindCheck('optSpaceFire', 'spaceFire', updatePadUi);
 $('optVol').value = S.vol; $('optVol').oninput = e => { S.vol = +e.target.value; saveSettings(); };
-$('tv').classList.toggle('scan', S.scan); $('tv').classList.toggle('smooth', S.smooth);
 
 /* ---------------- transport ---------------- */
 function togglePause() {
@@ -1830,20 +1966,20 @@ function foldSplit() {
   return null;
 }
 function layoutFold(c, s) {
-  const cs = getComputedStyle(c), m = 8;
-  const pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
-  const W = c.clientWidth, availW = W - pl - pr;
-  const fit = top => { const h = Math.max(60, s.foldTop - m - top); const tvh = Math.min(h, availW * 0.75); return { top, h, tvh, tvw: tvh * 4 / 3 }; };
-  let t = fit(Math.max(s.top + m, pt));
-  if ((W - t.tvw) / 2 < 104 + Math.max(pl, pr)) t = fit(Math.max(s.top + m, pt) + 48);   // keep the corner buttons clear
-  const ctlTop = s.foldBottom + m, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
+  const cs = getComputedStyle(c);
+  const inL = Math.max(0, parseFloat(cs.paddingLeft) - 8), inR = Math.max(0, parseFloat(cs.paddingRight) - 8);
+  const inT = Math.max(0, parseFloat(cs.paddingTop) - 8), pb = parseFloat(cs.paddingBottom);
+  const W = c.clientWidth, top = Math.max(s.top, inT), boxH = Math.max(60, s.foldTop - top), boxW = W - inL - inR;
+  // Fill: the picture takes the whole top half (stretched sideways). Keep: largest 4:3 picture that fits.
+  let tvw = boxW, tvh = boxH;
+  if (S.foldFit === 'keep') { tvh = Math.min(boxH, boxW * 0.75); tvw = tvh * 4 / 3; }
+  const ctlTop = s.foldBottom + 8, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
   const pad = Math.round(Math.max(96, Math.min(170, ctlH * 0.8, W * 0.3))), fire = Math.round(pad * 0.72);
-  c.style.setProperty('--tvw', Math.floor(t.tvw) + 'px');
-  c.style.setProperty('--tvtop', Math.round(t.top + (t.h - t.tvh) / 2) + 'px');
-  c.style.setProperty('--ctltop', Math.round(ctlTop) + 'px');
-  c.style.setProperty('--ctlh', Math.round(ctlH) + 'px');
-  c.style.setProperty('--pad', pad + 'px');
-  c.style.setProperty('--fire', fire + 'px');
+  const set = (k, v) => c.style.setProperty(k, Math.round(v) + 'px');
+  tvw = Math.floor(tvw); tvh = Math.floor(tvh);
+  set('--tvw', tvw); set('--tvh', tvh); set('--tvleft', inL + (boxW - tvw) / 2); set('--tvtop', top + (boxH - tvh) / 2);
+  set('--ctltop', ctlTop); set('--ctlh', ctlH); set('--pad', pad); set('--fire', fire);
+  set('--btntop', ctlTop + Math.max(0, ctlH / 2 - 20 - 56));   // exit and joystick buttons above the 1 / 2 / ENTER keys
   c.classList.add('lay-fold');
   c.dataset.fold = s.source;
 }
@@ -1974,6 +2110,21 @@ $('btnLoad').onclick = () => {
 /* ---------------- main loop ---------------- */
 const canvas = $('screen'), ctx = canvas.getContext('2d', { alpha: false });
 const img = new ImageData(new Uint8ClampedArray(emu.fb.buffer), VP_W, VP_H);
+const fbBytes = new Uint8Array(emu.fb.buffer);
+/* picture style: the CRT looks are drawn by the WebGL shader on #crt; the others use the plain 2D canvas */
+let crt = null, crtOn = false;
+try { crt = new CrtRenderer($('crt')); crt.onlost = () => { crt = null; applyLook(); }; } catch (e) { crt = null; }
+function applyLook() {
+  const look = S.look, wantCrt = (look === 'crt' || look === 'crtflat') && !!crt;
+  crtOn = wantCrt;
+  if (crt) crt.setCurve(look === 'crt' ? 1 : 0);
+  $('crt').hidden = !wantCrt; $('screen').hidden = wantCrt;
+  $('tv').classList.toggle('scan', look === 'scan' || ((look === 'crt' || look === 'crtflat') && !crt));
+  $('tv').classList.toggle('smooth', look === 'smooth');
+}
+function drawFrame() { if (crtOn) crt.draw(fbBytes); else ctx.putImageData(img, -9, -5); }
+if (window.ResizeObserver) new ResizeObserver(() => { if (crtOn) drawFrame(); }).observe($('crt'));
+applyLook();
 let last = performance.now(), acc = 0, frames = 0, fpsT = last;
 function frame(t) {
   requestAnimationFrame(frame);
@@ -1983,7 +2134,7 @@ function frame(t) {
   const fd = 1000 / emu.fps; let n = 0;
   while (acc >= fd && n < 4) { pollInput(); emu.runFrame(); pushAudio(); acc -= fd; n++; frames++; }
   if (n === 4) acc = 0;
-  if (n) ctx.putImageData(img, -9, -5);
+  if (n) drawFrame();
   if (t - fpsT >= 1000) { $('chipFps').textContent = Math.round(frames * 1000 / (t - fpsT)) + ' fps'; frames = 0; fpsT = t; }
 }
 
