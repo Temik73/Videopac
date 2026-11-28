@@ -1784,7 +1784,27 @@ let gameMode = null;   // null, 'user', 'auto' (held sideways) or 'fold' (half-f
      on Android foldables).
    - Manual (setting "Split whenever sideways"): Safari does not say where the fold is, so it is taken
      to be the middle of the physical screen, assuming the page ends at the bottom of the screen. */
-const isFolded = () => { try { return !!(navigator.devicePosture && navigator.devicePosture.type === 'folded'); } catch (e) { return false; } };
+const mq = q => { try { return window.matchMedia ? matchMedia(q) : null; } catch (e) { return null; } };
+const MQ_FOLDED = mq('(device-posture: folded)'), MQ_VSEG = mq('(vertical-viewport-segments: 2)'), MQ_HSEG = mq('(horizontal-viewport-segments: 2)');
+const isFolded = () => {
+  try { if (navigator.devicePosture && navigator.devicePosture.type === 'folded') return true; } catch (e) {}
+  return !!(MQ_FOLDED && MQ_FOLDED.matches);
+};
+// Fold position from CSS, for when window.viewport.segments is not available to scripts:
+// two hidden probes are placed at env(viewport-segment-bottom 0 0) and env(viewport-segment-top 0 1).
+let foldProbes = null;
+function cssFold() {
+  if (!(MQ_VSEG && MQ_VSEG.matches)) return null;
+  if (!foldProbes) {
+    foldProbes = ['env(viewport-segment-bottom 0 0, -1px)', 'env(viewport-segment-top 0 1, -1px)'].map(v => {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none;top:' + v;
+      document.body.append(d); return d;
+    });
+  }
+  const a = foldProbes[0].getBoundingClientRect().top, b = foldProbes[1].getBoundingClientRect().top;
+  return a > 0 && b >= a ? { top: 0, foldTop: a, foldBottom: b, bottom: window.innerHeight, source: 'device' } : null;
+}
 function foldSplit() {
   if (S.fold === 'off') return null;
   try {
@@ -1795,6 +1815,8 @@ function foldSplit() {
         return { top: a.top, foldTop: a.bottom, foldBottom: b.top, bottom: b.bottom, source: 'device' };
     }
   } catch (e) {}
+  const css = cssFold();
+  if (css) return css;
   // No fold position reported: estimate it when the phone says it is folded (only the posture flag
   // is on) or when the setting asks for the split. Only on a big screen held sideways, never on a
   // phone-sized one (the iPhone Duo's outer screen does not fold).
@@ -1919,7 +1941,23 @@ if (phoneLandscape) (phoneLandscape.addEventListener ? phoneLandscape.addEventLi
 window.addEventListener('resize', () => { onOrientation(); queueLayout(); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', queueLayout);
 window.addEventListener('orientationchange', () => setTimeout(onOrientation, 200));
-try { if (navigator.devicePosture) navigator.devicePosture.addEventListener('change', () => { onOrientation(); queueLayout(); }); } catch (e) {}
+/* Safari on the iPhone Duo does not always announce a fold (no resize, and the posture 'change'
+   event may not fire), so every fold-related signal triggers a few delayed re-checks, and a cheap
+   check runs a few times a second and re-lays out the moment the fold state changes. */
+let foldSig = '';
+function foldSignature() {
+  const s = foldSplit();
+  return (isFolded() ? 'F' : 'C') + window.innerWidth + 'x' + window.innerHeight + (s ? ':' + Math.round(s.foldTop) + '-' + Math.round(s.foldBottom) : '');
+}
+function checkFold() {
+  const s = foldSignature();
+  if (s === foldSig) return;
+  foldSig = s; onOrientation(); queueLayout();
+}
+function checkFoldSoon() { checkFold(); [80, 250, 600, 1200].forEach(t => setTimeout(checkFold, t)); }
+try { if (navigator.devicePosture) navigator.devicePosture.addEventListener('change', checkFoldSoon); } catch (e) {}
+[MQ_FOLDED, MQ_VSEG, MQ_HSEG].forEach(m => { if (m) try { m.addEventListener ? m.addEventListener('change', checkFoldSoon) : m.addListener(checkFoldSoon); } catch (e) {} });
+setInterval(() => { if (!document.hidden) checkFold(); }, 300);
 let memState = null;
 const stateKey = () => 'vp.state.' + hex(emu.biosCrc) + '.' + hex(emu.cartCrc);
 $('btnSave').onclick = () => {
