@@ -200,6 +200,12 @@ body.gaming { overflow: hidden; }
 .console.game.lay-side .fire { grid-column: 3; grid-row: 1; align-self: end; justify-self: center; }
 .console.game.lay-side .touch-mid { grid-column: 3; grid-row: 2; align-self: start; justify-self: center; }
 .console.game.lay-side .tv { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+/* half-folded: picture centred in the top half, controls across the bottom half (positions from layoutFold) */
+.console.game.lay-fold { display: block; }
+.console.game.lay-fold .tv { position: absolute; top: var(--tvtop); left: calc(50% - var(--tvw) / 2); }
+.console.game.lay-fold .touchpad { position: absolute; top: var(--ctltop); height: var(--ctlh); width: auto; max-width: none; padding: 0;
+  left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); display: flex; align-items: center; justify-content: space-between; }
+.console.game.lay-fold .touch-mid { grid-auto-flow: column; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* phones */
@@ -341,6 +347,9 @@ body.gaming { overflow: hidden; }
           <select id="optRegion"><option value="PAL">PAL, 50 Hz (Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
         <label class="field" for="optPlus"><span>Videopac+ chip</span>
           <select id="optPlus"><option value="auto">Auto, from BIOS</option><option value="on">On (G7400)</option><option value="off">Off (G7000)</option></select></label>
+        <label class="field" for="optFold"><span>Half-folded layout</span>
+          <select id="optFold"><option value="auto">Auto, when Safari reports the fold</option><option value="on">Split whenever sideways</option><option value="off">Off</option></select></label>
+        <p class="hint">For phones like the iPhone Duo: picture on the top half, controls on the bottom half. Auto needs the Device Posture API and Viewport Segments API feature flags in Safari's advanced settings.</p>
         <label class="field" for="optTouch"><span>Touch controls</span>
           <select id="optTouch"><option value="auto">Auto</option><option value="on">Show</option><option value="off">Hide</option></select></label>
         <label class="field" for="optVol"><span>Volume</span><input type="range" id="optVol" min="0" max="100" step="1"></label>
@@ -378,6 +387,7 @@ body.gaming { overflow: hidden; }
         <li>Keyboard, player 1: arrow keys, fire with <kbd>Space</kbd> or <kbd>Right Shift</kbd>.</li>
         <li>Keyboard, player 2: <kbd>Numpad 8 4 6 2</kbd>, fire with <kbd>Numpad 0</kbd>.</li>
         <li>Phones and tablets: on-screen stick and fire button. Turn the phone sideways, or tap Play mode, to fill the screen.</li>
+        <li>iPhone Duo and other folding phones: half-fold the phone with the bottom half flat to get the picture on top and the controls below. See Half-folded layout under Display and sound.</li>
         <li>Some games read joystick 2. Use the Joystick 1 / 2 switch next to Sound, or the Joy button in the top-right corner in play mode. When both are lit, your controls drive both joysticks.</li>
       </ul>
     </div></details>

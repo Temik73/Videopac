@@ -39,7 +39,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', vol: 70, scan: true, smooth: false, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', vol: 70, scan: true, smooth: false, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 const saveSettings = () => store.set('vp.settings', S);
@@ -490,6 +490,7 @@ function bindCheck(id, key, after) { const el = $(id); el.checked = !!S[key]; el
 bindSelect('optRegion', 'region', () => { applyRegion(); toast(S.region === 'PAL' ? 'PAL timing, 50 frames per second' : 'NTSC timing, 60 frames per second'); });
 bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
 bindSelect('optTouch', 'touch', () => { applyTouch(); updatePadUi(); });
+bindSelect('optFold', 'fold', () => { if (typeof onOrientation === 'function') { onOrientation(); queueLayout(); } });
 bindCheck('optScan', 'scan', () => $('tv').classList.toggle('scan', S.scan));
 bindCheck('optSmooth', 'smooth', () => $('tv').classList.toggle('smooth', S.smooth));
 bindCheck('optBoth', 'both', () => { updatePadUi(); renderPort(); });
@@ -529,15 +530,67 @@ $('btnMute').onclick = () => { muted = !muted; $('btnMute').setAttribute('aria-p
 /* play mode: console fills the screen; real full screen where the browser allows it,
    otherwise (iPhone) a fixed full-window layout. Phones enter it automatically in landscape. */
 const consoleEl = $('console');
-let gameMode = null;   // null, 'user' or 'auto'
+let gameMode = null;   // null, 'user', 'auto' (held sideways) or 'fold' (half-folded)
+
+/* Half-folded "laptop" pose, e.g. an iPhone Duo with the bottom half lying flat: the picture goes on
+   the top half and the controls on the bottom half, split at the fold.
+   - Automatic: the Viewport Segments API reports two stacked areas and where the fold is (Safari 27.1
+     on iPhone Duo, behind the "Device Posture API" and "Viewport Segments API" feature flags; Chrome
+     on Android foldables).
+   - Manual (setting "Split whenever sideways"): Safari does not say where the fold is, so it is taken
+     to be the middle of the physical screen, assuming the page ends at the bottom of the screen. */
+const isFolded = () => { try { return !!(navigator.devicePosture && navigator.devicePosture.type === 'folded'); } catch (e) { return false; } };
+function foldSplit() {
+  if (S.fold === 'off') return null;
+  try {
+    const segs = window.viewport && window.viewport.segments;
+    if (segs && segs.length === 2) {
+      const [a, b] = [...segs].sort((x, y) => x.top - y.top);
+      if (b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2)
+        return { top: a.top, foldTop: a.bottom, foldBottom: b.top, bottom: b.bottom, source: 'device' };
+    }
+  } catch (e) {}
+  // No fold position reported: estimate it when the phone says it is folded (only the posture flag
+  // is on) or when the setting asks for the split. Only on a big screen held sideways, never on a
+  // phone-sized one (the iPhone Duo's outer screen does not fold).
+  const big = window.innerWidth > window.innerHeight && window.innerWidth >= 800 && window.innerHeight >= 450;
+  if (big && isTouch() && (S.fold === 'on' || isFolded())) {
+    const H = window.innerHeight, screenH = Math.min(screen.width, screen.height);
+    let y = H - screenH / 2;
+    if (!(y > H * 0.3 && y < H * 0.7)) y = H / 2;
+    return { top: 0, foldTop: y, foldBottom: y, bottom: H, source: S.fold === 'on' ? 'setting' : 'posture' };
+  }
+  return null;
+}
+function layoutFold(c, s) {
+  const cs = getComputedStyle(c), m = 8;
+  const pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+  const W = c.clientWidth, availW = W - pl - pr;
+  const fit = top => { const h = Math.max(60, s.foldTop - m - top); const tvh = Math.min(h, availW * 0.75); return { top, h, tvh, tvw: tvh * 4 / 3 }; };
+  let t = fit(Math.max(s.top + m, pt));
+  if ((W - t.tvw) / 2 < 104 + Math.max(pl, pr)) t = fit(Math.max(s.top + m, pt) + 48);   // keep the corner buttons clear
+  const ctlTop = s.foldBottom + m, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
+  const pad = Math.round(Math.max(96, Math.min(170, ctlH * 0.8, W * 0.3))), fire = Math.round(pad * 0.72);
+  c.style.setProperty('--tvw', Math.floor(t.tvw) + 'px');
+  c.style.setProperty('--tvtop', Math.round(t.top + (t.h - t.tvh) / 2) + 'px');
+  c.style.setProperty('--ctltop', Math.round(ctlTop) + 'px');
+  c.style.setProperty('--ctlh', Math.round(ctlH) + 'px');
+  c.style.setProperty('--pad', pad + 'px');
+  c.style.setProperty('--fire', fire + 'px');
+  c.classList.add('lay-fold');
+  c.dataset.fold = s.source;
+}
 /* Sizes the play-mode layout for the current screen. Two arrangements are compared and the one
    with the wider picture wins: 'side' (joystick left, fire and keys right) suits long phones held
    sideways; 'below' (controls under the picture) suits portrait and near-square screens. */
 function layoutGame() {
   const c = consoleEl;
-  c.classList.remove('lay-side', 'lay-below', 'keys-row');
+  c.classList.remove('lay-side', 'lay-below', 'keys-row', 'lay-fold');
+  delete c.dataset.fold;
   if (!gameMode) return;
   c.style.setProperty('--topres', '0px');
+  const split = foldSplit();
+  if (split) { layoutFold(c, split); return; }
   const cs = getComputedStyle(c);
   const W = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const fullH = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
@@ -611,14 +664,17 @@ $('btnExitGame').onclick = exitGame;
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && gameMode) exitGame(); });
 const phoneLandscape = window.matchMedia ? matchMedia('(orientation: landscape)') : null;
 function onOrientation() {
+  const fold = isFolded() && !!foldSplit();
   const land = window.innerWidth > window.innerHeight && window.innerHeight <= 700 && isTouch();
-  if (land && !gameMode) enterGame('auto');
-  else if (!land && gameMode === 'auto') exitGame();
+  if ((fold || land) && !gameMode) enterGame(fold ? 'fold' : 'auto');
+  else if (!fold && !land && (gameMode === 'auto' || gameMode === 'fold')) exitGame();
+  else queueLayout();
 }
 if (phoneLandscape) (phoneLandscape.addEventListener ? phoneLandscape.addEventListener('change', onOrientation) : phoneLandscape.addListener(onOrientation));
 window.addEventListener('resize', () => { onOrientation(); queueLayout(); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', queueLayout);
 window.addEventListener('orientationchange', () => setTimeout(onOrientation, 200));
+try { if (navigator.devicePosture) navigator.devicePosture.addEventListener('change', () => { onOrientation(); queueLayout(); }); } catch (e) {}
 let memState = null;
 const stateKey = () => 'vp.state.' + hex(emu.biosCrc) + '.' + hex(emu.cartCrc);
 $('btnSave').onclick = () => {
