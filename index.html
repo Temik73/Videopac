@@ -265,6 +265,19 @@ body.gaming { overflow: hidden; }
 .console.game.lay-fold.kbview .game-keys { top: calc(var(--ctltop) + 96px); left: var(--bcl); right: auto; width: 88px; padding: 0; justify-content: center; }
 .console.game.lay-fold:not(.kbview) .game-keys { top: var(--btntop); left: calc(50% + 76px); right: auto; }
 .console.game.lay-fold .game-exit { top: var(--btntop); left: calc(50% - 72px); }
+.game-fold { display: none; }
+.console.game.lay-fold .game-fold { display: inline-flex; align-items: center; justify-content: center; position: absolute; z-index: 3; height: 40px; min-height: 0; width: 96px; padding: 0; border-radius: 20px;
+  font-weight: 600; background: rgba(28,30,36,.72); top: var(--btntop); left: calc(50% - 180px); }
+.console.game.lay-fold.kbview .game-fold { top: calc(var(--ctltop) + 144px); left: var(--bcl); width: 88px; }
+.fold-guide { position: fixed; inset: 0; z-index: 40; touch-action: none; cursor: row-resize; background: rgba(0,0,0,.25); }
+.fg-line { position: absolute; left: 0; right: 0; top: calc(var(--fy) - 2px); height: 4px; background: var(--amber); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 0 18px var(--amber); pointer-events: none; }
+.fg-line::before, .fg-line::after { content: '▲'; position: absolute; left: 50%; transform: translateX(-50%); color: var(--amber); font-size: 18px; line-height: 1; }
+.fg-line::before { top: -22px; } .fg-line::after { content: '▼'; top: 8px; }
+.fg-panel { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(560px, calc(100% - 32px)); cursor: default;
+  background: var(--shell); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13px; }
+.fg-panel p { margin: 0; }
+.fg-info { font-family: var(--f-mono); font-size: 11px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.fg-acts { display: flex; gap: 8px; justify-content: flex-end; }
 .console.game.lay-fold .game-port { top: var(--btntop); left: calc(50% - 20px); right: auto; }
 .console.game.lay-fold .touchpad { position: absolute; top: var(--ctltop); height: var(--ctlh); width: auto; max-width: none; padding: 0;
   left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); display: flex; align-items: center; justify-content: space-between; }
@@ -322,6 +335,7 @@ body.gaming { overflow: hidden; }
     <section class="console" id="console" aria-label="Console">
       <button class="btn game-exit" id="btnExitGame" type="button" title="Exit play mode"><span aria-hidden="true">✕</span><span class="sr-only">Exit play mode</span></button>
       <button class="btn game-port" id="btnGamePort" type="button" title="Tap to switch joystick">Joy 1+2</button>
+      <button class="btn game-fold" id="btnFoldAdj" type="button" title="Move the split line to where your phone folds">Fold line</button>
       <button class="btn game-keys" id="btnGameKeys" type="button" title="Switch between the touch joystick and the keyboard">Keyboard</button>
       <div class="tv scan" id="tv">
         <canvas id="screen" width="320" height="240" aria-label="Game screen"></canvas>
@@ -456,6 +470,7 @@ body.gaming { overflow: hidden; }
         <li>Phones and tablets: on-screen stick and fire button. Turn the phone sideways, or tap Play mode, to fill the screen.</li>
         <li>iPhone Duo and other folding phones: half-fold the phone with the bottom half flat to get the picture on top and the controls below. See Half-folded layout under Display and sound.</li>
         <li>Keyboard button (next to Sound, or at the top in play mode): swaps the touch joystick for the full Videopac keyboard under the screen and back. It switches to the keyboard by itself when you connect a controller on a phone or tablet. On a half-folded iPhone Duo the keyboard fills the bottom half.</li>
+        <li>Half-folded and the picture spills past the fold? Tap Fold line, drag the amber line onto the hinge and tap Done. The correction is remembered.</li>
         <li>Some games read joystick 2. Use the Joystick 1 / 2 switch next to Sound, or the Joy button in the top-right corner in play mode. When both are lit, your controls drive both joysticks.</li>
       </ul>
     </div></details>
@@ -465,6 +480,14 @@ body.gaming { overflow: hidden; }
       <p>Emulates the 8048 CPU with bank-switched cartridges up to 16 KB, the 8244/8245 video and sound chip with sprite and character collisions, and the EF9340/41 text chip of the G7400 used by Videopac+ games. Games marked for the Odyssey² usually expect NTSC timing.</p>
     </div></details>
     </section>
+  </div>
+</div>
+<div class="fold-guide" id="foldGuide" hidden>
+  <div class="fg-line"></div>
+  <div class="fg-panel">
+    <p><b>Drag the line to the fold.</b> The picture goes above it, the controls below.</p>
+    <p class="fg-info" id="foldInfo"></p>
+    <div class="fg-acts"><button class="btn" type="button" id="btnFoldReset">Reset</button><button class="btn primary" type="button" id="btnFoldDone">Done</button></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -1534,7 +1557,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldAdj: 0, look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
@@ -2107,14 +2130,25 @@ function cssFold() {
   const a = foldProbes[0].getBoundingClientRect().top, b = foldProbes[1].getBoundingClientRect().top;
   return a > 0 && b >= a ? { top: 0, foldTop: a, foldBottom: b, bottom: window.innerHeight, source: 'device' } : null;
 }
+/* Where the fold is, after the user's own correction (Fold line button). */
 function foldSplit() {
+  const r = rawFoldSplit();
+  if (!r || !S.foldAdj) return r;
+  const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldAdj));
+  return Object.assign({}, r, { foldTop: r.foldTop + adj, foldBottom: r.foldBottom + adj, adjusted: adj });
+}
+function rawFoldSplit() {
   if (S.fold === 'off') return null;
   try {
     const segs = window.viewport && window.viewport.segments;
     if (segs && segs.length === 2) {
       const [a, b] = [...segs].sort((x, y) => x.top - y.top);
-      if (b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2)
-        return { top: a.top, foldTop: a.bottom, foldBottom: b.top, bottom: b.bottom, source: 'device' };
+      if (b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2) {
+        // Segments should cover the page from 0 to its height. If they run past the bottom, they were given
+        // in screen coordinates (counting the browser bar above the page): shift them up by the difference.
+        const shift = b.bottom - window.innerHeight > 4 ? b.bottom - window.innerHeight : 0;
+        return { top: Math.max(0, a.top - shift), foldTop: a.bottom - shift, foldBottom: b.top - shift, bottom: b.bottom - shift, source: 'device', shift };
+      }
     }
   } catch (e) {}
   const css = cssFold();
@@ -2131,6 +2165,32 @@ function foldSplit() {
   }
   return null;
 }
+/* Fold line adjuster: drag a line to where the hinge really is; the correction is saved. */
+function foldInfo() {
+  const r = rawFoldSplit();
+  return r ? 'Fold from ' + ({ device: 'Safari', posture: 'posture estimate', setting: 'setting estimate' }[r.source] || r.source) + ' at ' +
+    Math.round(r.foldTop) + (Math.round(r.foldBottom) !== Math.round(r.foldTop) ? '–' + Math.round(r.foldBottom) : '') + ' px' +
+    (r.shift ? ' (shifted ' + Math.round(r.shift) + ')' : '') + ' · your correction ' + Math.round(S.foldAdj) + ' px · page ' +
+    innerWidth + '×' + innerHeight + ' · screen ' + screen.width + '×' + screen.height : 'No fold detected';
+}
+function showFoldGuide(on) {
+  const g = $('foldGuide');
+  g.hidden = !on;
+  if (on) { const s = foldSplit(); g.style.setProperty('--fy', (s ? (s.foldTop + s.foldBottom) / 2 : innerHeight / 2) + 'px'); $('foldInfo').textContent = foldInfo(); }
+  else saveSettings();
+}
+(() => {
+  const g = $('foldGuide');
+  const move = e => {
+    const r = rawFoldSplit(); if (!r) return;
+    S.foldAdj = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2);
+    g.style.setProperty('--fy', e.clientY + 'px'); $('foldInfo').textContent = foldInfo(); queueLayout();
+  };
+  g.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); g.setPointerCapture(e.pointerId); move(e); });
+  g.addEventListener('pointermove', e => { if (g.hasPointerCapture(e.pointerId)) move(e); });
+  $('btnFoldDone').onclick = () => showFoldGuide(false);
+  $('btnFoldReset').onclick = () => { S.foldAdj = 0; queueLayout(); showFoldGuide(true); };
+})();
 function layoutFold(c, s) {
   const cs = getComputedStyle(c);
   const inL = Math.max(0, parseFloat(cs.paddingLeft) - 8), inR = Math.max(0, parseFloat(cs.paddingRight) - 8);
@@ -2149,7 +2209,7 @@ function layoutFold(c, s) {
   c.classList.add('lay-fold');
   if (c.classList.contains('kbview')) {
     // keyboard across the bottom half; exit, joystick and keyboard buttons stacked in a column on its left
-    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);
+    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);   // column: exit, Joy, Joystick, Fold line
     fitKeyboard(ctlH - 4, 64);
   }
   c.dataset.fold = s.source;
@@ -2281,12 +2341,14 @@ function enterGame(how) {
   }
 }
 function exitGame() {
+  if (!$('foldGuide').hidden) showFoldGuide(false);
   gameMode = null; setGameClasses();
   const fe = document.fullscreenElement || document.webkitFullscreenElement;
   if (fe) { const x = document.exitFullscreen || document.webkitExitFullscreen; try { const p = x.call(document); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
 }
 $('btnFull').onclick = () => { gameMode ? exitGame() : enterGame('user'); };
 $('btnExitGame').onclick = exitGame;
+$('btnFoldAdj').onclick = () => showFoldGuide(true);
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(t => document.addEventListener(t, () => {
   if (!(document.fullscreenElement || document.webkitFullscreenElement) && gameMode === 'user' && !isTouch()) { gameMode = null; setGameClasses(); }
 }));

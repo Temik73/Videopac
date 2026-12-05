@@ -63,7 +63,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldAdj: 0, look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
@@ -636,14 +636,25 @@ function cssFold() {
   const a = foldProbes[0].getBoundingClientRect().top, b = foldProbes[1].getBoundingClientRect().top;
   return a > 0 && b >= a ? { top: 0, foldTop: a, foldBottom: b, bottom: window.innerHeight, source: 'device' } : null;
 }
+/* Where the fold is, after the user's own correction (Fold line button). */
 function foldSplit() {
+  const r = rawFoldSplit();
+  if (!r || !S.foldAdj) return r;
+  const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldAdj));
+  return Object.assign({}, r, { foldTop: r.foldTop + adj, foldBottom: r.foldBottom + adj, adjusted: adj });
+}
+function rawFoldSplit() {
   if (S.fold === 'off') return null;
   try {
     const segs = window.viewport && window.viewport.segments;
     if (segs && segs.length === 2) {
       const [a, b] = [...segs].sort((x, y) => x.top - y.top);
-      if (b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2)
-        return { top: a.top, foldTop: a.bottom, foldBottom: b.top, bottom: b.bottom, source: 'device' };
+      if (b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2) {
+        // Segments should cover the page from 0 to its height. If they run past the bottom, they were given
+        // in screen coordinates (counting the browser bar above the page): shift them up by the difference.
+        const shift = b.bottom - window.innerHeight > 4 ? b.bottom - window.innerHeight : 0;
+        return { top: Math.max(0, a.top - shift), foldTop: a.bottom - shift, foldBottom: b.top - shift, bottom: b.bottom - shift, source: 'device', shift };
+      }
     }
   } catch (e) {}
   const css = cssFold();
@@ -660,6 +671,32 @@ function foldSplit() {
   }
   return null;
 }
+/* Fold line adjuster: drag a line to where the hinge really is; the correction is saved. */
+function foldInfo() {
+  const r = rawFoldSplit();
+  return r ? 'Fold from ' + ({ device: 'Safari', posture: 'posture estimate', setting: 'setting estimate' }[r.source] || r.source) + ' at ' +
+    Math.round(r.foldTop) + (Math.round(r.foldBottom) !== Math.round(r.foldTop) ? '–' + Math.round(r.foldBottom) : '') + ' px' +
+    (r.shift ? ' (shifted ' + Math.round(r.shift) + ')' : '') + ' · your correction ' + Math.round(S.foldAdj) + ' px · page ' +
+    innerWidth + '×' + innerHeight + ' · screen ' + screen.width + '×' + screen.height : 'No fold detected';
+}
+function showFoldGuide(on) {
+  const g = $('foldGuide');
+  g.hidden = !on;
+  if (on) { const s = foldSplit(); g.style.setProperty('--fy', (s ? (s.foldTop + s.foldBottom) / 2 : innerHeight / 2) + 'px'); $('foldInfo').textContent = foldInfo(); }
+  else saveSettings();
+}
+(() => {
+  const g = $('foldGuide');
+  const move = e => {
+    const r = rawFoldSplit(); if (!r) return;
+    S.foldAdj = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2);
+    g.style.setProperty('--fy', e.clientY + 'px'); $('foldInfo').textContent = foldInfo(); queueLayout();
+  };
+  g.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); g.setPointerCapture(e.pointerId); move(e); });
+  g.addEventListener('pointermove', e => { if (g.hasPointerCapture(e.pointerId)) move(e); });
+  $('btnFoldDone').onclick = () => showFoldGuide(false);
+  $('btnFoldReset').onclick = () => { S.foldAdj = 0; queueLayout(); showFoldGuide(true); };
+})();
 function layoutFold(c, s) {
   const cs = getComputedStyle(c);
   const inL = Math.max(0, parseFloat(cs.paddingLeft) - 8), inR = Math.max(0, parseFloat(cs.paddingRight) - 8);
@@ -678,7 +715,7 @@ function layoutFold(c, s) {
   c.classList.add('lay-fold');
   if (c.classList.contains('kbview')) {
     // keyboard across the bottom half; exit, joystick and keyboard buttons stacked in a column on its left
-    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);
+    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);   // column: exit, Joy, Joystick, Fold line
     fitKeyboard(ctlH - 4, 64);
   }
   c.dataset.fold = s.source;
@@ -810,12 +847,14 @@ function enterGame(how) {
   }
 }
 function exitGame() {
+  if (!$('foldGuide').hidden) showFoldGuide(false);
   gameMode = null; setGameClasses();
   const fe = document.fullscreenElement || document.webkitFullscreenElement;
   if (fe) { const x = document.exitFullscreen || document.webkitExitFullscreen; try { const p = x.call(document); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
 }
 $('btnFull').onclick = () => { gameMode ? exitGame() : enterGame('user'); };
 $('btnExitGame').onclick = exitGame;
+$('btnFoldAdj').onclick = () => showFoldGuide(true);
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(t => document.addEventListener(t, () => {
   if (!(document.fullscreenElement || document.webkitFullscreenElement) && gameMode === 'user' && !isTouch()) { gameMode = null; setGameClasses(); }
 }));

@@ -243,6 +243,19 @@ body.gaming { overflow: hidden; }
 .console.game.lay-fold.kbview .game-keys { top: calc(var(--ctltop) + 96px); left: var(--bcl); right: auto; width: 88px; padding: 0; justify-content: center; }
 .console.game.lay-fold:not(.kbview) .game-keys { top: var(--btntop); left: calc(50% + 76px); right: auto; }
 .console.game.lay-fold .game-exit { top: var(--btntop); left: calc(50% - 72px); }
+.game-fold { display: none; }
+.console.game.lay-fold .game-fold { display: inline-flex; align-items: center; justify-content: center; position: absolute; z-index: 3; height: 40px; min-height: 0; width: 96px; padding: 0; border-radius: 20px;
+  font-weight: 600; background: rgba(28,30,36,.72); top: var(--btntop); left: calc(50% - 180px); }
+.console.game.lay-fold.kbview .game-fold { top: calc(var(--ctltop) + 144px); left: var(--bcl); width: 88px; }
+.fold-guide { position: fixed; inset: 0; z-index: 40; touch-action: none; cursor: row-resize; background: rgba(0,0,0,.25); }
+.fg-line { position: absolute; left: 0; right: 0; top: calc(var(--fy) - 2px); height: 4px; background: var(--amber); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 0 18px var(--amber); pointer-events: none; }
+.fg-line::before, .fg-line::after { content: '▲'; position: absolute; left: 50%; transform: translateX(-50%); color: var(--amber); font-size: 18px; line-height: 1; }
+.fg-line::before { top: -22px; } .fg-line::after { content: '▼'; top: 8px; }
+.fg-panel { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(560px, calc(100% - 32px)); cursor: default;
+  background: var(--shell); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13px; }
+.fg-panel p { margin: 0; }
+.fg-info { font-family: var(--f-mono); font-size: 11px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.fg-acts { display: flex; gap: 8px; justify-content: flex-end; }
 .console.game.lay-fold .game-port { top: var(--btntop); left: calc(50% - 20px); right: auto; }
 .console.game.lay-fold .touchpad { position: absolute; top: var(--ctltop); height: var(--ctlh); width: auto; max-width: none; padding: 0;
   left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); display: flex; align-items: center; justify-content: space-between; }
@@ -300,6 +313,7 @@ body.gaming { overflow: hidden; }
     <section class="console" id="console" aria-label="Console">
       <button class="btn game-exit" id="btnExitGame" type="button" title="Exit play mode"><span aria-hidden="true">✕</span><span class="sr-only">Exit play mode</span></button>
       <button class="btn game-port" id="btnGamePort" type="button" title="Tap to switch joystick">Joy 1+2</button>
+      <button class="btn game-fold" id="btnFoldAdj" type="button" title="Move the split line to where your phone folds">Fold line</button>
       <button class="btn game-keys" id="btnGameKeys" type="button" title="Switch between the touch joystick and the keyboard">Keyboard</button>
       <div class="tv scan" id="tv">
         <canvas id="screen" width="320" height="240" aria-label="Game screen"></canvas>
@@ -434,6 +448,7 @@ body.gaming { overflow: hidden; }
         <li>Phones and tablets: on-screen stick and fire button. Turn the phone sideways, or tap Play mode, to fill the screen.</li>
         <li>iPhone Duo and other folding phones: half-fold the phone with the bottom half flat to get the picture on top and the controls below. See Half-folded layout under Display and sound.</li>
         <li>Keyboard button (next to Sound, or at the top in play mode): swaps the touch joystick for the full Videopac keyboard under the screen and back. It switches to the keyboard by itself when you connect a controller on a phone or tablet. On a half-folded iPhone Duo the keyboard fills the bottom half.</li>
+        <li>Half-folded and the picture spills past the fold? Tap Fold line, drag the amber line onto the hinge and tap Done. The correction is remembered.</li>
         <li>Some games read joystick 2. Use the Joystick 1 / 2 switch next to Sound, or the Joy button in the top-right corner in play mode. When both are lit, your controls drive both joysticks.</li>
       </ul>
     </div></details>
@@ -443,6 +458,14 @@ body.gaming { overflow: hidden; }
       <p>Emulates the 8048 CPU with bank-switched cartridges up to 16 KB, the 8244/8245 video and sound chip with sprite and character collisions, and the EF9340/41 text chip of the G7400 used by Videopac+ games. Games marked for the Odyssey² usually expect NTSC timing.</p>
     </div></details>
     </section>
+  </div>
+</div>
+<div class="fold-guide" id="foldGuide" hidden>
+  <div class="fg-line"></div>
+  <div class="fg-panel">
+    <p><b>Drag the line to the fold.</b> The picture goes above it, the controls below.</p>
+    <p class="fg-info" id="foldInfo"></p>
+    <div class="fg-acts"><button class="btn" type="button" id="btnFoldReset">Reset</button><button class="btn primary" type="button" id="btnFoldDone">Done</button></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
