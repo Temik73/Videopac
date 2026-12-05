@@ -58,6 +58,8 @@ button, label.btn, select, .touchpad, .membrane, .tv { touch-action: manipulatio
 .tv:fullscreen::after { inset: 0; }
 .screen-note { position: absolute; top: clamp(12px, 2vw, 22px); right: clamp(12px, 2vw, 22px); font-family: var(--f-mono); font-size: 11.5px;
   background: rgba(8,9,11,.82); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 50%, transparent); padding: 4px 9px; border-radius: 6px; pointer-events: none; }
+.fps-note { position: absolute; left: clamp(12px, 2vw, 22px); bottom: clamp(12px, 2vw, 22px); font: 500 11.5px var(--f-mono); color: var(--signal); background: rgba(8,9,11,.75);
+  padding: 3px 8px; border-radius: 6px; pointer-events: none; z-index: 2; font-variant-numeric: tabular-nums; }
 .paused-badge { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .paused-badge span { font-family: var(--f-display); font-weight: 700; letter-spacing: .3em; font-size: clamp(16px, 3vw, 26px); color: var(--ink); background: rgba(8,9,11,.7); padding: 8px 18px; border-radius: 8px; }
 
@@ -319,6 +321,7 @@ body.gaming { overflow: hidden; }
         <canvas id="screen" width="320" height="240" aria-label="Game screen"></canvas>
         <canvas id="crt" aria-label="Game screen" hidden></canvas>
         <div class="screen-note" id="soundNote">Tap, click or press a key to turn on sound</div>
+        <div class="fps-note" id="fpsNote" hidden>– fps</div>
         <div class="paused-badge" id="pausedBadge" hidden><span>PAUSED</span></div>
       </div>
       <div class="transport">
@@ -399,7 +402,9 @@ body.gaming { overflow: hidden; }
           <select id="optLook"><option value="crt">CRT television (curved)</option><option value="crtflat">CRT monitor (flat)</option><option value="scan">Simple scanlines</option><option value="sharp">Sharp pixels</option><option value="smooth">Smooth</option></select></label>
         <label class="check"><input type="checkbox" id="optGlow"><span>Phosphor afterglow (CRT looks): sprites that games flash every other frame look steady, as on a TV</span></label>
         <label class="field" for="optRegion"><span>TV standard</span>
-          <select id="optRegion"><option value="PAL">PAL, 50 Hz (Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
+          <select id="optRegion"><option value="auto">Auto, like RetroArch</option><option value="PAL">PAL, 50 Hz (European Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
+        <p class="hint">Auto runs NTSC at 60 Hz with the G7000 / Odyssey² BIOS and PAL at 50 Hz with the G7400 BIOS, as RetroArch does. A European G7000 really ran at 50 Hz: choose PAL for that.</p>
+        <label class="check"><input type="checkbox" id="optShowFps"><span>Show the frame rate on the picture</span></label>
         <label class="field" for="optPlus"><span>Videopac+ chip</span>
           <select id="optPlus"><option value="auto">Auto, from BIOS</option><option value="on">On (G7400)</option><option value="off">Off (G7000)</option></select></label>
         <label class="field" for="optFold"><span>Half-folded layout</span>

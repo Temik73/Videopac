@@ -63,7 +63,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldFix: 0, look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ tv: 'auto', showFps: false, plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldFix: 0, look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
@@ -86,10 +86,16 @@ function applyPlus() {
   $('chipPlus').textContent = emu.plusMode ? 'Videopac+ on' : 'Videopac+ off';
   $('chipPlus').className = 'chip' + (emu.plusMode ? ' on' : '');
 }
+/* TV standard. Auto works like RetroArch's O2EM core: NTSC (60 Hz, Odyssey²) for the G7000 / Odyssey² BIOS,
+   PAL (50 Hz) for the G7400, C52 and Jopac BIOS, which only exist as European machines. */
+function tvStandard() {
+  if (S.tv === 'PAL' || S.tv === 'NTSC') return S.tv;
+  return realBios && emu.biosInfo && emu.biosInfo.region === 'PAL' ? 'PAL' : 'NTSC';
+}
 function applyRegion() {
-  emu.setRegion(S.region);
+  emu.setRegion(tvStandard());
   if (actx) emu.setSampleRate(actx.sampleRate);
-  $('chipRegion').textContent = S.region === 'PAL' ? 'PAL 50 Hz' : 'NTSC 60 Hz';
+  $('chipRegion').textContent = (tvStandard() === 'PAL' ? 'PAL 50 Hz' : 'NTSC 60 Hz') + (S.tv === 'auto' ? ' (auto)' : '');
 }
 
 function boot() {
@@ -562,7 +568,9 @@ function pollInput() {
 /* ---------------- settings wiring ---------------- */
 function bindSelect(id, key, after) { const el = $(id); el.value = S[key]; el.onchange = () => { S[key] = el.value; saveSettings(); after && after(); }; }
 function bindCheck(id, key, after) { const el = $(id); el.checked = !!S[key]; el.onchange = () => { S[key] = el.checked; saveSettings(); after && after(); }; }
-bindSelect('optRegion', 'region', () => { applyRegion(); toast(S.region === 'PAL' ? 'PAL timing, 50 frames per second' : 'NTSC timing, 60 frames per second'); });
+bindSelect('optRegion', 'tv', () => { applyRegion(); toast(tvStandard() === 'PAL' ? 'PAL timing, 50 frames per second' : 'NTSC timing, 60 frames per second'); });
+bindCheck('optShowFps', 'showFps', () => { $('fpsNote').hidden = !S.showFps; });
+$('fpsNote').hidden = !S.showFps;
 bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
 bindSelect('optTouch', 'touch', () => { applyTouch(); updatePadUi(); });
 bindSelect('optFold', 'fold', () => { if (typeof onOrientation === 'function') { onOrientation(); queueLayout(); } });
@@ -957,27 +965,27 @@ window.vpCrt = () => crt;
 function drawFrame(fresh) { if (crtOn) crt.draw(fbBytes, !!fresh); else ctx.putImageData(img, -9, -5); }
 if (window.ResizeObserver) new ResizeObserver(() => { if (crtOn) drawFrame(); }).observe($('crt'));
 applyLook();
-let last = performance.now(), acc = 0, frames = 0, fpsT = last, refresh = 16.7, tick = 0;
-/* Frame pacing. When the display refreshes at the console's rate or a whole multiple of it (60 Hz screen with
-   NTSC, 50 or 100 Hz with PAL, 120 Hz with NTSC), run exactly one console frame every k screen
-   refreshes: motion is then perfectly even. Otherwise fall back to a time accumulator. */
+let last = performance.now(), acc = 0, frames = 0, fpsT = last;
+/* Frame pacing: a time accumulator, so the console always runs at exactly 50 (PAL) or 60 (NTSC) frames per
+   second of real time, whatever the screen's refresh rate. A frame may start up to a quarter frame early: when the
+   screen refreshes at the console's rate, timing noise then never doubles or skips a frame, and no time is lost. */
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(200, t - last); last = t;
-  if (dt > 4 && dt < 60) refresh += (dt - refresh) * 0.05;
   if (paused) { pollInput(); return; }
-  const fd = 1000 / emu.fps, k = Math.round(fd / refresh), locked = k >= 1 && k <= 4 && Math.abs(fd / refresh - k) < 0.015 * k;
-  let n = 0;
-  if (locked && dt < refresh * 1.5) {
-    acc = 0;
-    if (++tick >= k) { tick = 0; pollInput(); emu.runFrame(); pushAudio(); n = 1; frames++; }
-  } else {
-    acc += dt;
-    while (acc >= fd && n < 4) { pollInput(); emu.runFrame(); pushAudio(); acc -= fd; n++; frames++; }
-    if (n === 4) acc = 0;
+  const fd = 1000 / emu.fps;
+  acc += dt;
+  const want = Math.min(4, Math.floor(acc / fd + 0.25));
+  for (let n = 0; n < want; n++) { pollInput(); emu.runFrame(); pushAudio(); frames++; }
+  acc -= want * fd;
+  if (acc > 2 * fd) acc = 0;                       // after a long stall (tab hidden, slow device) do not race to catch up
+  if (want) drawFrame(true);
+  if (t - fpsT >= 1000) {
+    const fps = frames * 1000 / (t - fpsT), txt = Math.round(fps) + ' fps';
+    $('chipFps').textContent = txt;
+    if (S.showFps) $('fpsNote').textContent = txt + ' of ' + emu.fps + (fps < emu.fps * 0.97 ? ' · running slow' : '');
+    frames = 0; fpsT = t;
   }
-  if (n) drawFrame(true);
-  if (t - fpsT >= 1000) { $('chipFps').textContent = Math.round(frames * 1000 / (t - fpsT)) + ' fps'; frames = 0; fpsT = t; }
 }
 
 /* ---------------- start ---------------- */
