@@ -2131,17 +2131,29 @@ function cssFold() {
   return a > 0 && b >= a ? { top: 0, foldTop: a, foldBottom: b, bottom: window.innerHeight, source: 'device' } : null;
 }
 /* Where the fold is, after the user's own correction (Fold line button). */
+let stableFold = null;
 function foldSplit() {
-  const r = rawFoldSplit();
-  if (!r || !S.foldFix) return r;
-  const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldFix));
-  return Object.assign({}, r, { foldTop: r.foldTop + adj, foldBottom: r.foldBottom + adj, adjusted: adj });
+  let r = rawFoldSplit();
+  if (r && S.foldFix) {
+    const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldFix));
+    r = Object.assign({}, r, { foldTop: r.foldTop + adj, foldBottom: r.foldBottom + adj, adjusted: adj });
+  }
+  // Small wobbles in what the browser reports (a few pixels) must not move the picture: keep the last split.
+  if (r && stableFold && r.bottom === stableFold.bottom && Math.abs(r.foldTop - stableFold.foldTop) < 12 && Math.abs(r.foldBottom - stableFold.foldBottom) < 12) return stableFold;
+  stableFold = r;
+  return r;
 }
 /* Where the fold should be if the page reaches the bottom of the screen: halfway down the screen. */
+function screenTall() {
+  const landscape = window.innerWidth > window.innerHeight;
+  return landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+}
+// true when the page covers the whole screen (home-screen app, or Safari's bars hidden): the fold is then exactly halfway down
+const fullPage = () => window.innerHeight >= screenTall() - 2;
 function expectedFold() {
-  const H = window.innerHeight, landscape = window.innerWidth > window.innerHeight;
-  const screenV = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-  let y = H - screenV / 2;
+  const H = window.innerHeight;
+  if (fullPage()) return H / 2;
+  let y = H - screenTall() / 2;
   if (!(y > H * 0.3 && y < H * 0.7)) y = H / 2;
   return y;
 }
@@ -2151,7 +2163,7 @@ function rawFoldSplit() {
   const r = reportedFold();
   if (!r || r.source !== 'device') return r;
   const H = window.innerHeight, exp = expectedFold(), mid = (r.foldTop + r.foldBottom) / 2;
-  if (r.foldBottom - r.foldTop > H * 0.06 || Math.abs(mid - exp) > H * 0.12)
+  if (r.foldBottom - r.foldTop > H * 0.06 || Math.abs(mid - exp) > H * (fullPage() ? 0.015 : 0.12))
     return { top: 0, foldTop: exp, foldBottom: exp, bottom: H, source: 'corrected', reported: [r.foldTop, r.foldBottom] };
   return r;
 }
@@ -2200,13 +2212,13 @@ function showFoldGuide(on) {
   const g = $('foldGuide');
   const move = e => {
     const r = rawFoldSplit(); if (!r) return;
-    S.foldFix = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2);
+    S.foldFix = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2); stableFold = null;
     g.style.setProperty('--fy', e.clientY + 'px'); $('foldInfo').textContent = foldInfo(); queueLayout();
   };
   g.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); g.setPointerCapture(e.pointerId); move(e); });
   g.addEventListener('pointermove', e => { if (g.hasPointerCapture(e.pointerId)) move(e); });
   $('btnFoldDone').onclick = () => showFoldGuide(false);
-  $('btnFoldReset').onclick = () => { S.foldFix = 0; queueLayout(); showFoldGuide(true); };
+  $('btnFoldReset').onclick = () => { S.foldFix = 0; stableFold = null; queueLayout(); showFoldGuide(true); };
 })();
 function layoutFold(c, s) {
   const cs = getComputedStyle(c);
@@ -2395,12 +2407,14 @@ function foldSignature() {
   const s = foldSplit();
   return (isFolded() ? 'F' : 'C') + window.innerWidth + 'x' + window.innerHeight + (s ? ':' + Math.round(s.foldTop) + '-' + Math.round(s.foldBottom) : '');
 }
+let foldPending = '';
 function checkFold() {
   const s = foldSignature();
-  if (s === foldSig) return;
-  foldSig = s; onOrientation(); queueLayout();
+  if (s === foldSig) { foldPending = ''; return; }
+  if (s !== foldPending) { foldPending = s; setTimeout(checkFold, 120); return; }   // act once the new state is seen twice in a row
+  foldPending = ''; foldSig = s; onOrientation(); queueLayout();
 }
-function checkFoldSoon() { checkFold(); [80, 250, 600, 1200].forEach(t => setTimeout(checkFold, t)); }
+function checkFoldSoon() { checkFold(); [80, 160, 300, 600, 1200].forEach(t => setTimeout(checkFold, t)); }
 try { if (navigator.devicePosture) navigator.devicePosture.addEventListener('change', checkFoldSoon); } catch (e) {}
 [MQ_FOLDED, MQ_VSEG, MQ_HSEG].forEach(m => { if (m) try { m.addEventListener ? m.addEventListener('change', checkFoldSoon) : m.addListener(checkFoldSoon); } catch (e) {} });
 setInterval(() => { if (!document.hidden && (gameMode || isTouchDevice())) checkFold(); }, 300);   // fold polling only where a fold can happen
