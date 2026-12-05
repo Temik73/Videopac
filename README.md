@@ -9,7 +9,7 @@ A browser emulator for the Philips Videopac G7000 and G7400 (Magnavox Odyssey² 
 - Intel 8048 CPU, with bank-switched cartridges up to 16 KB
 - Intel 8244/8245 video and sound chip: grid, characters, quads, sprites, collisions and sound
 - EF9340/41 text and graphics chip of the G7400, used by Videopac+ games
-- Alphanumeric keyboard (including the G7400 YES and NO keys) and both joystick ports
+- On-screen keyboard laid out like the real console: the G7000 / Odyssey² membrane (NUMERIC, FUNCTION, INPUT, RESET and ALPHA groups), or the G7400 version with its twelve extra keys and second legends, picked from the BIOS; both joystick ports
 
 ## Using it
 
@@ -22,7 +22,7 @@ The BIOS and recent cartridges are remembered in your browser. Nothing is upload
 ### Controls
 
 - **Game controller:** d-pad or left stick moves, A, B, X or Y fires. Other buttons can be mapped to any Videopac key.
-- **Keyboard:** arrow keys and Space (player 1), Numpad 8 4 6 2 and Numpad 0 (player 2). Letters and digits type on the Videopac keyboard.
+- **Keyboard:** arrow keys and Space (player 1), Numpad 8 4 6 2 and Numpad 0 (player 2). Letters and digits type on the Videopac keyboard; F1 and F2 are YES and NO. With the G7400 layout, Left Shift, Caps Lock, Left Ctrl, Esc, End and ; ' [ ] \\ , reach the extra keys.
 - **Phones and tablets:** on-screen joystick and fire button. Turn the phone sideways to fill the screen.
 
 ### iPhone and iPad
@@ -37,7 +37,7 @@ The site is a single self-contained `index.html` built from the files in `src/`:
 | --- | --- |
 | `src/core.js` | 8048 CPU, 8244/8245 video and sound, EF9340/41 Videopac+ chip, cartridge banking |
 | `src/charsets.js` | 8244 and EF9341 character tables |
-| `src/crt.js` | CRT picture: WebGL shader with scanlines, phosphor mask, bloom and curved glass, after Timothy Lottes' public-domain CRT shader |
+| `src/crt.js` | CRT picture: WebGL shader with scanlines, phosphor mask, bloom and curved glass, after Timothy Lottes' public-domain CRT shader, with an optional phosphor afterglow pass |
 | `src/ui.js` | Page logic: loading files, controllers, touch controls, audio, save states |
 | `src/template.html` | Page layout and styles |
 | `src/demo.js` | Built-in controller test that runs when no BIOS is loaded |

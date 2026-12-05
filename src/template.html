@@ -144,12 +144,33 @@ summary { cursor: pointer; font-size: 13px; color: var(--ink); }
 .kbd-panel { background: var(--shell); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 18px; display: grid; gap: 12px; }
 .kbd-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; justify-content: space-between; }
 .kbd-panel h2, .kbd-head h2 { margin: 0; font: 600 12px/1.2 var(--f-display); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); }
-.membrane { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(3px, .7vw, 7px); padding: clamp(6px, 1.2vw, 12px); border-radius: 12px; background: #a8a499; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.2); user-select: none; -webkit-user-select: none; }
-.key { aspect-ratio: 1 / .82; min-width: 0; border-radius: 5px; border: none; background: var(--membrane); color: var(--membrane-ink); font: 600 clamp(10px, 1.5vw, 16px)/1 var(--f-display); cursor: pointer; padding: 0;
-  box-shadow: inset 0 -3px 0 var(--membrane-lo), 0 1px 0 rgba(0,0,0,.25); touch-action: none; display: grid; place-items: center; }
-.key.sm { font-size: clamp(8px, 1vw, 12px); letter-spacing: .04em; }
-.key.down { background: var(--amber); box-shadow: inset 0 -1px 0 rgba(0,0,0,.2); transform: translateY(2px); }
-.key.g74 { background: #e2dccd; }
+/* Membrane keyboard drawn after the G7000 / Odyssey² original: black membrane, white keys, outlined
+   NUMERIC / FUNCTION-INPUT-RESET / ALPHA groups, red reset key, striped space bar.
+   Columns are half a key wide so the alpha rows can be staggered like the real thing. */
+.kb-wrap { container-type: inline-size; }
+.membrane { --cols: 20; --kh: clamp(34px, calc(100cqw / var(--cols) * 1.5), 50px); display: grid; grid-template-columns: 8px repeat(var(--cols), minmax(0, 1fr)) 8px;
+  column-gap: clamp(2px, .5cqw, 5px); row-gap: 0; max-width: 860px; margin-inline: auto; padding: 8px 4px 10px; border-radius: 12px;
+  background: radial-gradient(120% 90% at 50% 0%, #26262a, #111113 70%); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(0,0,0,.4);
+  user-select: none; -webkit-user-select: none; }
+.membrane.g74 { --cols: 24; }
+.kgrp { grid-column: 1 / -1; border: 1.5px solid #d9d9d4; border-radius: 9px; margin-top: 6px; pointer-events: none; }
+.kgrp.red { border-color: #d8352a; }
+.klbl { align-self: start; justify-self: center; z-index: 1; padding: 0 clamp(3px, 1cqw, 6px); background: #19191b; color: #ecece6; font: 700 clamp(7px, 2cqw, 9px)/12px var(--f-display); letter-spacing: clamp(.06em, .4cqw, .16em); pointer-events: none; white-space: nowrap; }
+.klbl.red { color: #ef4b3c; }
+.key { position: relative; z-index: 1; height: var(--kh); margin: 3px 0; min-width: 0; border-radius: 7px; border: none; padding: 0; cursor: pointer; touch-action: none;
+  background: linear-gradient(#f4f4ef, #dcdcd5); color: #1b1b1f; font: 600 clamp(11px, 2.6cqw, 16px)/1 var(--f-display);
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.18), 0 1px 0 rgba(0,0,0,.6); display: grid; place-items: center; overflow: hidden; }
+.key.sm { font-size: clamp(7px, 1.55cqw, 11px); letter-spacing: .02em; }
+.key i { position: absolute; top: 2px; left: 4px; font: 600 clamp(7px, 1.5cqw, 10px)/1 var(--f-display); font-style: normal; color: #6b6b70; }
+.key.down { background: var(--amber); transform: translateY(1px); box-shadow: inset 0 -1px 0 rgba(0,0,0,.2); }
+.key.reset { background: linear-gradient(#e8402f, #c32a1d); color: #fff; font-size: clamp(12px, 2.8cqw, 18px); }
+.key.reset.down { background: #ff6a4f; }
+.key.space { background: repeating-linear-gradient(90deg, #d9d9d4 0 2px, transparent 2px 5px); box-shadow: none; border-radius: 3px; height: calc(var(--kh) * .62); margin-top: 8px; }
+.key.space b { padding: 3px 14%; border: 1.5px solid #f2f2ec; border-radius: 3px; background: #19191b; color: #f2f2ec; font: 700 clamp(8px, 1.8cqw, 11px)/1 var(--f-display); letter-spacing: .14em; }
+.key.space.down { background: repeating-linear-gradient(90deg, var(--amber) 0 2px, transparent 2px 5px); }
+.key.space.down b { border-color: var(--amber); color: var(--amber); }
+.key .ms { display: none; }
+@container (max-width: 560px) { .membrane.g74 .key .ml { display: none; } .membrane.g74 .key .ms { display: inline; } }
 @media (max-width: 600px) { .screen-note { font-size: 10px; } }
 
 /* help */
@@ -212,7 +233,6 @@ body.gaming { overflow: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* phones */
-.key .ms { display: none; }
 @media (max-width: 600px) {
   .app { padding-block: 10px 28px; gap: 12px; }
   .brand h1 { font-size: 20px; }
@@ -237,12 +257,7 @@ body.gaming { overflow: hidden; }
   .slot .acts { grid-row: auto; grid-column: 1; grid-auto-flow: column; justify-content: start; margin-top: 6px; }
   .slot .btn { min-height: 44px; padding-inline: 18px; }
   .recent .pick { padding: 10px 8px; }
-  .membrane { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; padding: 6px; }
-  .key { order: var(--mo); aspect-ratio: auto; height: 44px; font-size: 14px; }
-  .key.sm { font-size: 10px; }
-  .key.w2m { grid-column: span 2; }
   .kbd-panel .hint { display: none; }
-  .key .ml { display: none; } .key .ms { display: inline; }
   .help { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .check { min-height: 32px; align-items: center; }
   .check input { margin-top: 0; }
@@ -349,12 +364,15 @@ body.gaming { overflow: hidden; }
         <details class="fold" open data-mobile-closed><summary><h2 id="hSet">Display and sound</h2></summary><div class="fold-body">
         <label class="field" for="optLook"><span>Picture</span>
           <select id="optLook"><option value="crt">CRT television (curved)</option><option value="crtflat">CRT monitor (flat)</option><option value="scan">Simple scanlines</option><option value="sharp">Sharp pixels</option><option value="smooth">Smooth</option></select></label>
+        <label class="check"><input type="checkbox" id="optGlow"><span>Phosphor afterglow (CRT looks): sprites that games flash every other frame look steady, as on a TV</span></label>
         <label class="field" for="optRegion"><span>TV standard</span>
           <select id="optRegion"><option value="PAL">PAL, 50 Hz (Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
         <label class="field" for="optPlus"><span>Videopac+ chip</span>
           <select id="optPlus"><option value="auto">Auto, from BIOS</option><option value="on">On (G7400)</option><option value="off">Off (G7000)</option></select></label>
         <label class="field" for="optFold"><span>Half-folded layout</span>
           <select id="optFold"><option value="auto">Auto, when Safari reports the fold</option><option value="on">Split whenever sideways</option><option value="off">Off</option></select></label>
+        <label class="field" for="optKbd"><span>Keyboard layout</span>
+          <select id="optKbd"><option value="auto">Match the BIOS</option><option value="g7000">G7000 / Odyssey²</option><option value="g7400">G7400 (extra keys)</option></select></label>
         <label class="field" for="optFoldFit"><span>Picture when half-folded</span>
           <select id="optFoldFit"><option value="fill">Fill the top half</option><option value="keep">Keep the 4:3 shape</option></select></label>
         <p class="hint">For phones like the iPhone Duo: picture on the top half, controls on the bottom half. Auto needs the Device Posture API and Viewport Segments API feature flags in Safari's advanced settings.</p>
@@ -369,8 +387,8 @@ body.gaming { overflow: hidden; }
     </aside>
   <section class="kbd-panel" aria-labelledby="hKbd">
       <details class="fold" open data-mobile-closed><summary><h2 id="hKbd">Alphanumeric keyboard</h2></summary><div class="fold-body">
-        <p class="hint">Your computer keyboard types here too. <kbd>Backspace</kbd> is CLEAR, <kbd>F1</kbd> and <kbd>F2</kbd> are YES and NO.</p>
-        <div class="membrane" id="membrane"></div>
+        <p class="hint">Your computer keyboard types here too. <kbd>Backspace</kbd> is CLEAR, <kbd>F1</kbd> and <kbd>F2</kbd> are YES and NO. The G7400 layout adds Shift, Lock, Cntl, Esc, Break and Ret.</p>
+        <div class="kb-wrap"><div class="membrane" id="membrane" role="group" aria-label="Videopac keyboard"></div></div>
       </div></details>
     </section>
   </main>

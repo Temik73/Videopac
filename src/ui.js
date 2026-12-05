@@ -15,22 +15,46 @@ const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const hex = n => (n >>> 0).toString(16).toUpperCase().padStart(8, '0');
 
 /* ---------------- keys ---------------- */
-const KEY_LABEL = ['0','1','2','3','4','5','6','7','8','9','YES','NO','SPACE','?','L','P','+','W','E','R','T','U','I','O',
-  'Q','S','D','F','G','H','J','K','A','Z','X','C','V','B','M','.','−','×','÷','=','Y','N','CLEAR','ENTER'];
-const LAYOUT = [
-  [1,2,3,4,5,6,7,8,9,0,16,40],
-  [24,17,18,19,20,44,21,22,23,15,41,42],
-  [32,25,26,27,28,29,30,31,14,13,43,46],
-  [33,34,35,36,37,45,38,39,10,11,12,47]
-];
-// phone layout: 10 columns, SPACE and ENTER two keys wide
-const MOBILE_ORDER = [1,2,3,4,5,6,7,8,9,0, 24,17,18,19,20,44,21,22,23,15, 32,25,26,27,28,29,30,31,14,13,
-  33,34,35,36,37,45,38,39,16,40, 41,42,43,10,11,12,46,47];
-const MOBILE_WIDE = [12, 47];
-const CODE_KEY = { Space: 12, Slash: 13, Equal: 43, Minus: 40, Period: 39, Enter: 47, NumpadEnter: 47, Backspace: 46, Delete: 46,
-  NumpadAdd: 16, NumpadMultiply: 41, NumpadDivide: 42, NumpadSubtract: 40, F1: 10, F2: 11, BracketRight: 16, Quote: 41, Backslash: 42 };
-for (let i = 0; i < 10; i++) CODE_KEY['Digit' + i] = i;
-'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(ch => { const k = KEY_LABEL.indexOf(ch); if (k >= 0) CODE_KEY['Key' + ch] = k; });
+// Matrix index = row * 8 + column = the character code the BIOS returns. 10 and 11 are not wired to any key
+// (YES and NO share the Y and N lines, as MAME has it); rows 6 and 7 exist only on the G7400.
+const KEY_LABEL = ['0','1','2','3','4','5','6','7','8','9',null,null,'SPACE','?','L','P','+','W','E','R','T','U','I','O',
+  'Q','S','D','F','G','H','J','K','A','Z','X','C','V','B','M','.','−','×','÷','=','Y','N','CLEAR','ENTER',
+  'RET','LOCK',':','|',']','¨',',','<','SHIFT','BREAK','CNTL',null,null,null,null,'ESC'];
+const KEY_ALT = { 0: '#', 1: '!', 2: '"', 3: '£', 4: '$', 5: '%', 6: '&', 7: "'", 8: '(', 9: ')', 16: '↑', 40: '↓', 41: '↖', 42: '←', 43: '→',
+  46: ';', 47: '_', 50: '*', 51: '@', 52: '[', 53: '^', 54: '/', 55: '>' };
+const KEY_NAME = k => k === 44 ? 'Y / YES' : k === 45 ? 'N / NO' : KEY_LABEL[k];
+/* Physical layouts. Columns count in half keys; a row entry is [key, first column, width in half keys].
+   'R' is the reset key, which is wired to the CPU reset line rather than the matrix. */
+const row = (keys, c0) => keys.map((k, i) => [k, c0 + 2 * i, 2]);
+const KB_LAYOUTS = {
+  g7000: { cols: 20, groups: [
+    { labels: [['NUMERIC', 1, 20]], rows: [row([0,1,2,3,4,5,6,7,8,9], 1)] },
+    { red: true, labels: [['FUNCTION', 1, 10], ['INPUT', 11, 18], ['RESET', 19, 20]],
+      rows: [row([16,40,41,42,43], 1).concat([[44,11,2,'YES'],[45,13,2,'NO'],[46,15,2],[47,17,2],['R',19,2]])] },
+    { labels: [['ALPHA', 1, 20]], rows: [row([24,17,18,19,20,44,21,22,23,15], 1), row([32,25,26,27,28,29,30,31,14], 2),
+      row([33,34,35,36,37,45,38,39,13], 3), [[12, 1, 20]]] }
+  ] },
+  // The G7400 adds twelve keys (MAME's matrix rows 6 and 7) and second legends; where those extra keys sit is a best guess.
+  g7400: { cols: 24, groups: [
+    { labels: [['NUMERIC', 1, 20]], rows: [row([0,1,2,3,4,5,6,7,8,9], 1).concat([[52,21,2],[63,23,2]])] },
+    { red: true, labels: [['FUNCTION', 1, 10], ['INPUT', 11, 18], ['RESET', 23, 24]],
+      rows: [row([16,40,41,42,43], 1).concat([[44,11,2,'YES'],[45,13,2,'NO'],[46,15,2],[47,17,2],[57,19,2],[58,21,2],['R',23,2]])] },
+    { labels: [['ALPHA', 1, 24]], rows: [row([24,17,18,19,20,44,21,22,23,15], 1).concat([[50,21,2],[51,23,2]]),
+      row([32,25,26,27,28,29,30,31,14], 2).concat([[53,20,2],[48,22,3]]),
+      row([33,34,35,36,37,45,38,39,13], 3).concat([[54,21,2],[55,23,2]]),
+      [[49,1,3],[12,5,16],[56,21,4]]] }
+  ] }
+};
+const CODE_KEY_BASE = { Space: 12, Slash: 13, Equal: 43, Minus: 40, Period: 39, Enter: 47, NumpadEnter: 47, Backspace: 46, Delete: 46,
+  NumpadAdd: 16, NumpadMultiply: 41, NumpadDivide: 42, NumpadSubtract: 40, F1: 44, F2: 45 };
+// laptops without a number pad: G7000 puts + × ÷ on spare keys; the G7400 needs those keys for its own symbols
+const CODE_KEY_G7000 = { BracketRight: 16, Quote: 41, Backslash: 42 };
+const CODE_KEY_G7400 = { Semicolon: 50, Backslash: 51, BracketRight: 52, BracketLeft: 55, Quote: 53, Comma: 54, CapsLock: 49,
+  ShiftLeft: 56, ControlLeft: 58, Escape: 63, End: 57, Pause: 57, NumpadEnter: 48 };
+let CODE_KEY = {};
+const CODE_KEY_COMMON = {};
+for (let i = 0; i < 10; i++) CODE_KEY_COMMON['Digit' + i] = i;
+'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(ch => { const k = KEY_LABEL.indexOf(ch); if (k >= 0) CODE_KEY_COMMON['Key' + ch] = k; });
 const JOY_CODES = {
   ArrowUp: [0, 1], ArrowRight: [0, 2], ArrowDown: [0, 4], ArrowLeft: [0, 8], ShiftRight: [0, 16], ControlRight: [0, 16],
   Numpad8: [1, 1], Numpad6: [1, 2], Numpad2: [1, 4], Numpad5: [1, 4], Numpad4: [1, 8], Numpad0: [1, 16]
@@ -39,9 +63,10 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
+for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
 const saveSettings = () => store.set('vp.settings', S);
 
 /* ---------------- toast ---------------- */
@@ -70,7 +95,7 @@ function applyRegion() {
 function boot() {
   if (realBios) emu.loadBios(realBios); else emu.loadBios(DEMO_BIOS);
   if (cart) emu.loadCart(cart.data); else emu.ejectCart();
-  applyPlus(); applyRegion();
+  applyPlus(); applyRegion(); buildKeyboard();
   emu.reset();
   renderSlots();
 }
@@ -313,11 +338,11 @@ function keyUp(k, src) { const s = heldKeys.get(k); if (s) { s.delete(src); if (
 // Form controls that use the arrow keys themselves keep them; checkboxes do not, so the game keeps responding after ticking one.
 const editable = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox') || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
 window.addEventListener('keydown', e => {
-  if (editable(e.target) || e.metaKey || e.ctrlKey && e.code !== 'ControlRight') return;
+  if (editable(e.target) || e.metaKey || e.ctrlKey && e.code !== 'ControlRight' && !(e.code === 'ControlLeft' && CODE_KEY.ControlLeft)) return;
   let used = false;
   if (S.spaceFire && e.code === 'Space') { kbJoy[0] |= 16; used = true; }
   else if (JOY_CODES[e.code]) { const [p, b] = JOY_CODES[e.code]; kbJoy[p] |= b; used = true; }
-  else if (e.code in CODE_KEY) { if (!e.repeat) keyDown(CODE_KEY[e.code], 'kb:' + e.code); used = true; }
+  else if (e.code in CODE_KEY && !(e.code === 'Escape' && gameMode)) { if (!e.repeat) keyDown(CODE_KEY[e.code], 'kb:' + e.code); used = true; }
   if (used) e.preventDefault();
 });
 window.addEventListener('keyup', e => {
@@ -328,28 +353,74 @@ window.addEventListener('keyup', e => {
 window.addEventListener('blur', () => { kbJoy[0] = kbJoy[1] = 0; heldKeys.clear(); document.querySelectorAll('.key.down').forEach(k => k.classList.remove('down')); });
 
 /* on-screen membrane keyboard */
-const keyEls = new Map();
-(() => {
-  const m = $('membrane');
-  LAYOUT.forEach(row => row.forEach(k => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'key' + (KEY_LABEL[k].length > 1 ? ' sm' : '') + (k === 10 || k === 11 ? ' g74' : '');
-    const SHORT = { 46: 'CLR' };
-    if (SHORT[k]) b.innerHTML = '<span class="ml">' + KEY_LABEL[k] + '</span><span class="ms">' + SHORT[k] + '</span>';
-    else b.textContent = KEY_LABEL[k];
-    b.style.setProperty('--mo', MOBILE_ORDER.indexOf(k));
-    if (MOBILE_WIDE.includes(k)) b.classList.add('w2m');
-    b.setAttribute('aria-label', 'Videopac key ' + KEY_LABEL[k]);
-    const src = 'scr:' + k;
-    b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); keyDown(k, src); });
-    const up = () => keyUp(k, src);
-    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
-    b.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) { e.stopPropagation(); e.preventDefault(); keyDown(k, src); } });
-    b.addEventListener('keyup', e => { if (e.key === 'Enter') up(); });
-    keyEls.set(k, b); m.append(b);
-  }));
-})();
-function keyVisual(k) { const el = keyEls.get(k); if (el) el.classList.toggle('down', heldKeys.has(k)); }
+const keyEls = new Map();      // vp key -> on-screen buttons (YES and Y share a line, so one key can light two buttons)
+let kbLayout = '';
+function wantedKeyboard() {
+  if (S.kbd !== 'auto') return S.kbd;
+  return realBios && emu.biosInfo && emu.biosInfo.plus ? 'g7400' : 'g7000';
+}
+function resetConsole() { emu.reset(); if (paused) togglePause(); toast('Console reset'); }
+function buildKeyboard() {
+  const name = wantedKeyboard();
+  CODE_KEY = Object.assign({}, CODE_KEY_COMMON, CODE_KEY_BASE, name === 'g7400' ? CODE_KEY_G7400 : CODE_KEY_G7000);
+  if (name === kbLayout) return;
+  kbLayout = name;
+  const L = KB_LAYOUTS[name], m = $('membrane'), rows = [];
+  m.textContent = ''; keyEls.clear();
+  m.classList.toggle('g74', name === 'g7400');
+  let r = 1;
+  L.groups.forEach((g, gi) => {
+    const top = r;
+    rows.push('12px'); r++;                                     // label row; the frame's top edge runs through it
+    for (const keys of g.rows) {
+      for (const [k, c0, w, txt] of keys) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.style.gridArea = r + ' / ' + (c0 + 1) + ' / ' + (r + 1) + ' / span ' + w;
+        const label = txt || (k === 'R' ? '△' : KEY_LABEL[k]);
+        b.className = 'key' + (k === 'R' ? ' reset' : k === 12 ? ' space' : label.length > 1 ? ' sm' : '');
+        if (k === 12) b.innerHTML = '<b>SPACE</b>';
+        else {
+          const SHORT = { CLEAR: 'CLR', ENTER: 'ENT', BREAK: 'BRK' };
+          if (SHORT[label]) b.innerHTML = '<span class="ml">' + label + '</span><span class="ms">' + SHORT[label] + '</span>';
+          else b.textContent = label;
+          if (name === 'g7400' && KEY_ALT[k]) { const i = document.createElement('i'); i.textContent = KEY_ALT[k]; b.prepend(i); }
+        }
+        b.setAttribute('aria-label', k === 'R' ? 'Reset' : 'Videopac key ' + label);
+        if (k === 'R') {
+          b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('down'); });
+          const up = () => b.classList.remove('down');
+          b.addEventListener('pointerup', () => { if (b.classList.contains('down')) resetConsole(); up(); });
+          b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+          b.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) { e.stopPropagation(); e.preventDefault(); resetConsole(); } });
+        } else {
+          const src = 'scr:' + k;
+          b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); keyDown(k, src); });
+          const up = () => keyUp(k, src);
+          b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+          b.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) { e.stopPropagation(); e.preventDefault(); keyDown(k, src); } });
+          b.addEventListener('keyup', e => { if (e.key === 'Enter') up(); });
+          if (!keyEls.has(k)) keyEls.set(k, []);
+          keyEls.get(k).push(b);
+        }
+        m.append(b);
+      }
+      rows.push('auto'); r++;
+    }
+    rows.push('9px'); r++;                                      // inside bottom margin of the frame
+    const f = document.createElement('div');
+    f.className = 'kgrp' + (g.red ? ' red' : ''); f.style.gridArea = top + ' / 1 / ' + r + ' / -1';
+    m.append(f);
+    for (const [t, c0, c1] of g.labels) {
+      const s = document.createElement('span');
+      s.className = 'klbl' + (g.red ? ' red' : ''); s.textContent = t; s.style.gridArea = top + ' / ' + (c0 + 1) + ' / ' + (top + 1) + ' / ' + (c1 + 2);
+      m.append(s);
+    }
+    if (gi < L.groups.length - 1) { rows.push('4px'); r++; }
+  });
+  m.style.gridTemplateRows = rows.join(' ');
+  for (const k of heldKeys.keys()) keyVisual(k);
+}
+function keyVisual(k) { const els = keyEls.get(k); if (els) for (const el of els) el.classList.toggle('down', heldKeys.has(k)); }
 
 /* touch controls */
 let touchJoy = 0, touchFire = 0;
@@ -476,7 +547,7 @@ function pollInput() {
   PAD_BUTTONS.forEach(([name, n]) => {
     const id = 'map' + n, lab = document.createElement('label'); lab.htmlFor = id; lab.textContent = name;
     const sel = document.createElement('select'); sel.id = id;
-    const opts = [['fire', 'Fire'], ['none', 'Nothing']].concat(KEY_LABEL.map((l, i) => [String(i), 'Key ' + l]));
+    const opts = [['fire', 'Fire'], ['none', 'Nothing']].concat(KEY_LABEL.map((l, i) => [String(i), 'Key ' + KEY_NAME(i)]).filter(([i]) => KEY_LABEL[i]));
     for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); }
     sel.value = String(S.map[n]);
     sel.onchange = () => { S.map[n] = sel.value === 'fire' || sel.value === 'none' ? sel.value : +sel.value; saveSettings(); };
@@ -492,6 +563,8 @@ bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
 bindSelect('optTouch', 'touch', () => { applyTouch(); updatePadUi(); });
 bindSelect('optFold', 'fold', () => { if (typeof onOrientation === 'function') { onOrientation(); queueLayout(); } });
 bindSelect('optLook', 'look', () => { applyLook(); drawFrame(); });
+bindCheck('optGlow', 'glow', () => { applyLook(); drawFrame(); });
+bindSelect('optKbd', 'kbd', () => { buildKeyboard(); });
 bindSelect('optFoldFit', 'foldFit', () => queueLayout());
 bindCheck('optBoth', 'both', () => { updatePadUi(); renderPort(); });
 bindCheck('optSwap', 'swap', () => { updatePadUi(); renderPort(); });
@@ -524,7 +597,7 @@ function togglePause() {
   $('pausedBadge').hidden = !paused;
 }
 $('btnPause').onclick = togglePause;
-$('btnReset').onclick = () => { emu.reset(); if (paused) togglePause(); toast('Console reset'); };
+$('btnReset').onclick = resetConsole;
 $('btnMute').onclick = () => { muted = !muted; $('btnMute').setAttribute('aria-pressed', muted); $('btnMute').textContent = muted ? 'Sound off' : 'Sound on'; };
 /* play mode: console fills the screen; real full screen where the browser allows it,
    otherwise (iPhone) a fixed full-window layout. Phones enter it automatically in landscape. */
@@ -711,7 +784,7 @@ function checkFold() {
 function checkFoldSoon() { checkFold(); [80, 250, 600, 1200].forEach(t => setTimeout(checkFold, t)); }
 try { if (navigator.devicePosture) navigator.devicePosture.addEventListener('change', checkFoldSoon); } catch (e) {}
 [MQ_FOLDED, MQ_VSEG, MQ_HSEG].forEach(m => { if (m) try { m.addEventListener ? m.addEventListener('change', checkFoldSoon) : m.addListener(checkFoldSoon); } catch (e) {} });
-setInterval(() => { if (!document.hidden) checkFold(); }, 300);
+setInterval(() => { if (!document.hidden && (gameMode || isTouchDevice())) checkFold(); }, 300);   // fold polling only where a fold can happen
 let memState = null;
 const stateKey = () => 'vp.state.' + hex(emu.biosCrc) + '.' + hex(emu.cartCrc);
 $('btnSave').onclick = () => {
@@ -735,24 +808,36 @@ try { crt = new CrtRenderer($('crt')); crt.onlost = () => { crt = null; applyLoo
 function applyLook() {
   const look = S.look, wantCrt = (look === 'crt' || look === 'crtflat') && !!crt;
   crtOn = wantCrt;
-  if (crt) crt.setCurve(look === 'crt' ? 1 : 0);
+  if (crt) { crt.setCurve(look === 'crt' ? 1 : 0); crt.setGlow(S.glow); }
+  $('optGlow').disabled = !wantCrt;
   $('crt').hidden = !wantCrt; $('screen').hidden = wantCrt;
   $('tv').classList.toggle('scan', look === 'scan' || ((look === 'crt' || look === 'crtflat') && !crt));
   $('tv').classList.toggle('smooth', look === 'smooth');
 }
-function drawFrame() { if (crtOn) crt.draw(fbBytes); else ctx.putImageData(img, -9, -5); }
+window.vpCrt = () => crt;
+function drawFrame(fresh) { if (crtOn) crt.draw(fbBytes, !!fresh); else ctx.putImageData(img, -9, -5); }
 if (window.ResizeObserver) new ResizeObserver(() => { if (crtOn) drawFrame(); }).observe($('crt'));
 applyLook();
-let last = performance.now(), acc = 0, frames = 0, fpsT = last;
+let last = performance.now(), acc = 0, frames = 0, fpsT = last, refresh = 16.7, tick = 0;
+/* Frame pacing. When the display refreshes at the console's rate or a whole multiple of it (60 Hz screen with
+   NTSC, 50 or 100 Hz with PAL, 120 Hz with NTSC), run exactly one console frame every k screen
+   refreshes: motion is then perfectly even. Otherwise fall back to a time accumulator. */
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(200, t - last); last = t;
+  if (dt > 4 && dt < 60) refresh += (dt - refresh) * 0.05;
   if (paused) { pollInput(); return; }
-  acc += dt;
-  const fd = 1000 / emu.fps; let n = 0;
-  while (acc >= fd && n < 4) { pollInput(); emu.runFrame(); pushAudio(); acc -= fd; n++; frames++; }
-  if (n === 4) acc = 0;
-  if (n) drawFrame();
+  const fd = 1000 / emu.fps, k = Math.round(fd / refresh), locked = k >= 1 && k <= 4 && Math.abs(fd / refresh - k) < 0.015 * k;
+  let n = 0;
+  if (locked && dt < refresh * 1.5) {
+    acc = 0;
+    if (++tick >= k) { tick = 0; pollInput(); emu.runFrame(); pushAudio(); n = 1; frames++; }
+  } else {
+    acc += dt;
+    while (acc >= fd && n < 4) { pollInput(); emu.runFrame(); pushAudio(); acc -= fd; n++; frames++; }
+    if (n === 4) acc = 0;
+  }
+  if (n) drawFrame(true);
   if (t - fpsT >= 1000) { $('chipFps').textContent = Math.round(frames * 1000 / (t - fpsT)) + ' fps'; frames = 0; fpsT = t; }
 }
 

@@ -6,13 +6,17 @@
    width grows with brightness (bright lines bloom into the dark gap between
    lines, as on a real tube), optional screen curvature, rounded corners and
    vignette. Works in linear light (gamma 2) for correct blending.
+   An optional first pass keeps a phosphor afterglow: each new frame is
+   combined with the decayed previous one at source resolution (340 x 250),
+   so sprites the games flicker between frames read as steady, as they do
+   on a TV.
    ========================================================================== */
 class CrtRenderer {
   constructor(canvas) {
     const opts = { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false };
     const gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
     if (!gl) throw new Error('WebGL is not available');
-    this.gl = gl; this.canvas = canvas; this.curve = 1; this.lost = false;
+    this.gl = gl; this.canvas = canvas; this.curve = 1; this.lost = false; this.glow = 0;
     const vs = 'attribute vec2 aPos; varying vec2 vUV; void main(){ vUV = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }';
     const fs = `
 precision highp float;
@@ -89,6 +93,19 @@ void main() {
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('CRT shader link failed');
+    // afterglow pass: out = max(new, previous * decay), in linear light
+    const pfs = `precision highp float; uniform sampler2D uCur, uAcc; uniform vec2 uSrc; uniform float uDecay;
+void main(){ vec2 uv = gl_FragCoord.xy / uSrc; vec3 c = texture2D(uCur, uv).rgb, a = texture2D(uAcc, uv).rgb;
+  gl_FragColor = vec4(sqrt(max(c * c, a * a * uDecay)), 1.0); }`;
+    const pprog = gl.createProgram();
+    gl.attachShader(pprog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pprog, sh(gl.FRAGMENT_SHADER, pfs));
+    gl.linkProgram(pprog);
+    if (!gl.getProgramParameter(pprog, gl.LINK_STATUS)) throw new Error('CRT afterglow shader link failed');
+    this.prog = prog; this.pprog = pprog;
+    this.pu = {};
+    for (const n of ['uCur', 'uAcc', 'uSrc', 'uDecay']) this.pu[n] = gl.getUniformLocation(pprog, n);
+    gl.useProgram(pprog);
+    gl.uniform1i(this.pu.uCur, 0); gl.uniform1i(this.pu.uAcc, 1); gl.uniform2f(this.pu.uSrc, VP_W, VP_H);
     gl.useProgram(prog);
     this.u = {};
     for (const n of ['uTex', 'uSrc', 'uCrop', 'uCurve', 'uMask', 'uScanK', 'uBoost']) this.u[n] = gl.getUniformLocation(prog, n);
@@ -97,28 +114,61 @@ void main() {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'aPos');
     gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    this.tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
-      gl.texParameteri(gl.TEXTURE_2D, k, v);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VP_W, VP_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const mkTex = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VP_W, VP_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return t;
+    };
+    this.acc = [mkTex(), mkTex()].map(t => {
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      return ok ? { t, fb } : null;
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!this.acc[0] || !this.acc[1]) this.acc = null;      // no render-to-texture: afterglow stays off
+    this.cur = 0;
+    this.tex = mkTex();
     gl.uniform1i(this.u.uTex, 0);
     gl.uniform2f(this.u.uSrc, VP_W, VP_H);
     gl.uniform4f(this.u.uCrop, 9, 5, 320, 240);
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; if (this.onlost) this.onlost(); });
   }
   setCurve(c) { this.curve = c; }
+  setGlow(on) { this.glow = on && this.acc ? 0.22 : 0; }   // share of the previous frame's light (linear) that is left
   resize() {
     const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     return dpr;
   }
-  draw(bytes) {
+  // fresh = a new emulator frame (redraws after a resize must not age the afterglow)
+  draw(bytes, fresh) {
     if (this.lost) return;
     const gl = this.gl, dpr = this.resize(), h = this.canvas.height;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    if (fresh !== false) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, VP_W, VP_H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    if (this.glow) {
+      if (fresh !== false) {
+        const src = this.acc[this.cur], dst = this.acc[this.cur ^ 1];
+        gl.useProgram(this.pprog);
+        gl.uniform1f(this.pu.uDecay, this.glow);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.t);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+        gl.viewport(0, 0, VP_W, VP_H);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(this.prog);
+        this.cur ^= 1;
+      }
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.acc[this.cur].t);
+    }
     gl.viewport(0, 0, this.canvas.width, h);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, VP_W, VP_H, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     const perLine = h / 240;                                   // device pixels per scanline
     gl.uniform1f(this.u.uCurve, this.curve);
     gl.uniform1f(this.u.uScanK, Math.max(0.25, Math.min(1, (perLine - 1) / 2)));

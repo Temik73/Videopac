@@ -226,7 +226,7 @@ class Videopac {
     this.lineCol = new Uint8Array(VP_W);
     this.lineMask = new Uint8Array(VP_W);
     this.coltab = new Uint8Array(8);
-    this.keys = new Uint8Array(48);    // keyboard matrix, index = row*8+col (= character code)
+    this.keys = new Uint8Array(64);    // keyboard matrix, index = row*8+col; rows 6-7 are the extra G7400 keys
     this.joy = [0, 0];                  // [player 1 (scan line 1), player 2 (scan line 0)]; bits: 1 up 2 right 4 down 8 left 16 fire
     this.vpp = new VideopacPlus();
     this.plusMode = false;
@@ -354,7 +354,7 @@ class Videopac {
     if (!(this.p1 & 0x04)) {
       const si = p2 & 7;
       let so = -1;
-      if (si < 6) for (let i = 0; i < 8; i++) if (this.keys[si * 8 + i]) so = i ^ 7;
+      for (let i = 0; i < 8; i++) if (this.keys[si * 8 + i]) so = i ^ 7;
       if (so >= 0) return (p2 & 0x0F) | (so << 5);
     }
     return p2 | 0xF0;
