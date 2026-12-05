@@ -63,7 +63,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldAdj: 0, look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ region: 'PAL', plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldFix: 0, look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
@@ -639,11 +639,29 @@ function cssFold() {
 /* Where the fold is, after the user's own correction (Fold line button). */
 function foldSplit() {
   const r = rawFoldSplit();
-  if (!r || !S.foldAdj) return r;
-  const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldAdj));
+  if (!r || !S.foldFix) return r;
+  const H = window.innerHeight, adj = Math.max(-H * 0.3, Math.min(H * 0.3, S.foldFix));
   return Object.assign({}, r, { foldTop: r.foldTop + adj, foldBottom: r.foldBottom + adj, adjusted: adj });
 }
+/* Where the fold should be if the page reaches the bottom of the screen: halfway down the screen. */
+function expectedFold() {
+  const H = window.innerHeight, landscape = window.innerWidth > window.innerHeight;
+  const screenV = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  let y = H - screenV / 2;
+  if (!(y > H * 0.3 && y < H * 0.7)) y = H / 2;
+  return y;
+}
+/* Safari's reported fold is checked against the screen: a hinge more than 6% of the page tall, or a fold far from
+   the middle of the screen, is taken as a misreport and replaced by the halfway estimate. */
 function rawFoldSplit() {
+  const r = reportedFold();
+  if (!r || r.source !== 'device') return r;
+  const H = window.innerHeight, exp = expectedFold(), mid = (r.foldTop + r.foldBottom) / 2;
+  if (r.foldBottom - r.foldTop > H * 0.06 || Math.abs(mid - exp) > H * 0.12)
+    return { top: 0, foldTop: exp, foldBottom: exp, bottom: H, source: 'corrected', reported: [r.foldTop, r.foldBottom] };
+  return r;
+}
+function reportedFold() {
   if (S.fold === 'off') return null;
   try {
     const segs = window.viewport && window.viewport.segments;
@@ -662,21 +680,20 @@ function rawFoldSplit() {
   // No fold position reported: estimate it when the phone says it is folded (only the posture flag
   // is on) or when the setting asks for the split. Only on a big screen held sideways, never on a
   // phone-sized one (the iPhone Duo's outer screen does not fold).
-  const big = window.innerWidth > window.innerHeight && window.innerWidth >= 800 && window.innerHeight >= 450;
+  const w = window.innerWidth, h = window.innerHeight;
+  const big = Math.min(w, h) >= 450 && Math.max(w, h) >= 700 && (w > h || isFolded());   // the Duo's inner screen, either way round
   if (big && isTouch() && (S.fold === 'on' || isFolded())) {
-    const H = window.innerHeight, screenH = Math.min(screen.width, screen.height);
-    let y = H - screenH / 2;
-    if (!(y > H * 0.3 && y < H * 0.7)) y = H / 2;
-    return { top: 0, foldTop: y, foldBottom: y, bottom: H, source: S.fold === 'on' ? 'setting' : 'posture' };
+    const y = expectedFold();
+    return { top: 0, foldTop: y, foldBottom: y, bottom: h, source: S.fold === 'on' ? 'setting' : 'posture' };
   }
   return null;
 }
 /* Fold line adjuster: drag a line to where the hinge really is; the correction is saved. */
 function foldInfo() {
   const r = rawFoldSplit();
-  return r ? 'Fold from ' + ({ device: 'Safari', posture: 'posture estimate', setting: 'setting estimate' }[r.source] || r.source) + ' at ' +
+  return r ? 'Fold from ' + ({ device: 'Safari', posture: 'posture estimate', setting: 'setting estimate', corrected: 'screen middle (Safari said ' + (r.reported || []).map(Math.round).join('–') + ')' }[r.source] || r.source) + ' at ' +
     Math.round(r.foldTop) + (Math.round(r.foldBottom) !== Math.round(r.foldTop) ? '–' + Math.round(r.foldBottom) : '') + ' px' +
-    (r.shift ? ' (shifted ' + Math.round(r.shift) + ')' : '') + ' · your correction ' + Math.round(S.foldAdj) + ' px · page ' +
+    (r.shift ? ' (shifted ' + Math.round(r.shift) + ')' : '') + ' · your correction ' + Math.round(S.foldFix) + ' px · page ' +
     innerWidth + '×' + innerHeight + ' · screen ' + screen.width + '×' + screen.height : 'No fold detected';
 }
 function showFoldGuide(on) {
@@ -689,13 +706,13 @@ function showFoldGuide(on) {
   const g = $('foldGuide');
   const move = e => {
     const r = rawFoldSplit(); if (!r) return;
-    S.foldAdj = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2);
+    S.foldFix = Math.round(e.clientY - (r.foldTop + r.foldBottom) / 2);
     g.style.setProperty('--fy', e.clientY + 'px'); $('foldInfo').textContent = foldInfo(); queueLayout();
   };
   g.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); g.setPointerCapture(e.pointerId); move(e); });
   g.addEventListener('pointermove', e => { if (g.hasPointerCapture(e.pointerId)) move(e); });
   $('btnFoldDone').onclick = () => showFoldGuide(false);
-  $('btnFoldReset').onclick = () => { S.foldAdj = 0; queueLayout(); showFoldGuide(true); };
+  $('btnFoldReset').onclick = () => { S.foldFix = 0; queueLayout(); showFoldGuide(true); };
 })();
 function layoutFold(c, s) {
   const cs = getComputedStyle(c);
@@ -705,13 +722,18 @@ function layoutFold(c, s) {
   // Fill: the picture takes the whole top half (stretched sideways). Keep: largest 4:3 picture that fits.
   let tvw = boxW, tvh = boxH;
   if (S.foldFit === 'keep') { tvh = Math.min(boxH, boxW * 0.75); tvw = tvh * 4 / 3; }
-  const ctlTop = s.foldBottom + 8, ctlH = Math.max(80, Math.min(s.bottom, c.clientHeight - pb) - ctlTop);
-  const pad = Math.round(Math.max(96, Math.min(170, ctlH * 0.8, W * 0.3))), fire = Math.round(pad * 0.72);
+  const ctlTop = s.foldBottom + 8, ctlBottom = Math.min(s.bottom, c.clientHeight - pb), ctlH = Math.max(80, ctlBottom - ctlTop);
   const set = (k, v) => c.style.setProperty(k, Math.round(v) + 'px');
   tvw = Math.floor(tvw); tvh = Math.floor(tvh);
   set('--tvw', tvw); set('--tvh', tvh); set('--tvleft', inL + (boxW - tvw) / 2); set('--tvtop', top + (boxH - tvh) / 2);
-  set('--ctltop', ctlTop); set('--ctlh', ctlH); set('--pad', pad); set('--fire', fire);
-  set('--btntop', ctlTop + Math.max(0, ctlH / 2 - 20 - 56));   // exit and joystick buttons above the 1 / 2 / ENTER keys
+  if (c.classList.contains('kbview')) set('--ctltop', ctlTop), set('--ctlh', ctlH);
+  else {
+    // buttons in a row just below the fold; joystick, 1 / 2 / ENTER and fire along the bottom edge, nearest your thumbs
+    const room = ctlH - 52 - 14;
+    const pad = Math.round(Math.max(96, Math.min(170, room, (W - inL - inR - 220) / 1.72))), fire = Math.round(pad * 0.72);
+    set('--btntop', ctlTop + 4);
+    set('--ctltop', ctlBottom - 14 - pad); set('--ctlh', pad); set('--pad', pad); set('--fire', fire);
+  }
   c.classList.add('lay-fold');
   if (c.classList.contains('kbview')) {
     // keyboard across the bottom half; exit, joystick and keyboard buttons stacked in a column on its left
