@@ -371,7 +371,7 @@ function buildKeyboard() {
   let r = 1;
   L.groups.forEach((g, gi) => {
     const top = r;
-    rows.push('12px'); r++;                                     // label row; the frame's top edge runs through it
+    rows.push('var(--lr)'); r++;                                     // label row; the frame's top edge runs through it
     for (const keys of g.rows) {
       for (const [k, c0, w, txt] of keys) {
         const b = document.createElement('button');
@@ -406,7 +406,7 @@ function buildKeyboard() {
       }
       rows.push('auto'); r++;
     }
-    rows.push('9px'); r++;                                      // inside bottom margin of the frame
+    rows.push('var(--br)'); r++;                                      // inside bottom margin of the frame
     const f = document.createElement('div');
     f.className = 'kgrp' + (g.red ? ' red' : ''); f.style.gridArea = top + ' / 1 / ' + r + ' / -1';
     m.append(f);
@@ -415,7 +415,7 @@ function buildKeyboard() {
       s.className = 'klbl' + (g.red ? ' red' : ''); s.textContent = t; s.style.gridArea = top + ' / ' + (c0 + 1) + ' / ' + (top + 1) + ' / ' + (c1 + 2);
       m.append(s);
     }
-    if (gi < L.groups.length - 1) { rows.push('4px'); r++; }
+    if (gi < L.groups.length - 1) { rows.push('var(--gr)'); r++; }
   });
   m.style.gridTemplateRows = rows.join(' ');
   for (const k of heldKeys.keys()) keyVisual(k);
@@ -487,7 +487,11 @@ function readPads() {
   for (const k of nowKeys) if (!padKeyHeld.has(k)) { padKeyHeld.add(k); keyDown(k, 'pad'); }
   for (const k of [...padKeyHeld]) if (!nowKeys.has(k)) { padKeyHeld.delete(k); keyUp(k, 'pad'); }
   const names = pads.slice(0, 2).map(p => p.id.replace(/\(.*$/, '').replace(/\s+/g, ' ').trim());
-  if (names.join('|') !== padNames.join('|')) { padNames = names; updatePadUi(); }
+  if (names.join('|') !== padNames.join('|')) {
+    const had = padNames.length > 0;
+    padNames = names; updatePadUi();
+    if (isTouchDevice() && had !== names.length > 0) setCtlView(names.length ? 'keys' : 'pad');
+  }
   return bits;
 }
 window.addEventListener('gamepadconnected', e => { toast('Controller connected: ' + e.gamepad.id.split('(')[0].trim()); });
@@ -672,6 +676,11 @@ function layoutFold(c, s) {
   set('--ctltop', ctlTop); set('--ctlh', ctlH); set('--pad', pad); set('--fire', fire);
   set('--btntop', ctlTop + Math.max(0, ctlH / 2 - 20 - 56));   // exit and joystick buttons above the 1 / 2 / ENTER keys
   c.classList.add('lay-fold');
+  if (c.classList.contains('kbview')) {
+    // keyboard across the bottom half; exit, joystick and keyboard buttons stacked in a column on its left
+    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);
+    fitKeyboard(ctlH - 4, 64);
+  }
   c.dataset.fold = s.source;
 }
 /* Sizes the play-mode layout for the current screen. Two arrangements are compared and the one
@@ -679,7 +688,7 @@ function layoutFold(c, s) {
    sideways; 'below' (controls under the picture) suits portrait and near-square screens. */
 function layoutGame() {
   const c = consoleEl;
-  c.classList.remove('lay-side', 'lay-below', 'keys-row', 'lay-fold');
+  c.classList.remove('lay-side', 'lay-below', 'keys-row', 'lay-fold', 'lay-kbelow', 'lay-kside');
   delete c.dataset.fold;
   if (!gameMode) return;
   c.style.setProperty('--topres', '0px');
@@ -688,11 +697,12 @@ function layoutGame() {
   const cs = getComputedStyle(c);
   const W = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const fullH = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (c.classList.contains('kbview')) { layoutKeys(c, W, fullH - 48); return; }
   let r = planGame(W, fullH);
   // The exit button (top left) and joystick switch (top right) sit in the corners. If the picture
   // leaves no margin beside them and no room above it, reserve a strip at the top so they never cover the game.
   const content = r.tvw * 0.75 + (r.lay === 'lay-below' ? r.rowH + 12 : 0);
-  if ((W - r.tvw) / 2 < 104 && (fullH - content) / 2 < 48) {
+  if ((W - r.tvw) / 2 < 200 && (fullH - content) / 2 < 48) {   // room for the corner buttons
     r = planGame(W, fullH - 48);
     c.style.setProperty('--topres', '48px');
   }
@@ -704,6 +714,39 @@ function layoutGame() {
   c.style.setProperty('--roww', Math.min(W, Math.max(tvw, 2 * pad + 120)) + 'px');
   if (lay) c.classList.add(lay);
   c.classList.toggle('keys-row', keysRow);
+}
+/* Keyboard height is a straight line in the key height (--kh): measure it at two key heights and solve. */
+function keyboardLine() {
+  const m = $('membrane'), h = kh => { m.style.setProperty('--kh', kh + 'px'); return m.offsetHeight; };
+  const a = h(20), b = h(40), slope = (b - a) / 20;
+  return { slope, over: a - 20 * slope };
+}
+function fitKeyboard(availH, maxKh) {
+  const { slope, over } = keyboardLine();
+  const kh = Math.max(20, Math.min(maxKh, Math.floor((availH - over) / slope)));
+  $('membrane').style.setProperty('--kh', kh + 'px');
+  return kh;
+}
+/* Play mode with the keyboard instead of the touch joystick: keyboard under the picture (portrait) or
+   beside it (phones held sideways), whichever leaves the bigger picture with keys still easy to hit. */
+function layoutKeys(c, W, H) {
+  c.style.setProperty('--topres', '48px');
+  const cols = KB_LAYOUTS[kbLayout || 'g7000'].cols, { slope, over } = keyboardLine(), gap = 12;
+  const khBelow = Math.max(26, Math.min(44, Math.round(W / cols * 1.2)));
+  const below = { lay: 'lay-kbelow', tvw: Math.min(W, (H - (over + slope * khBelow) - gap) * 4 / 3), kbw: W, kh: khBelow };
+  let side = null;
+  const sTv = Math.min(H * 4 / 3, W - (cols * 15 + 12) - gap);
+  if (sTv > 0) {
+    const kbw = W - sTv - gap, kh = Math.min(46, Math.floor((H - over) / slope), Math.round(kbw / cols * 1.4));
+    if (kh >= 24) side = { lay: 'lay-kside', tvw: sTv, kbw, kh };
+  }
+  if (below.tvw >= W) below.kh = Math.max(khBelow, Math.min(48, Math.floor((H - W * 0.75 - gap - over) / slope)));   // spare height: bigger keys
+  const r = side && side.tvw > below.tvw + 20 ? side : below;
+  const tvw = Math.max(120, Math.floor(r.tvw));
+  c.style.setProperty('--tvw', tvw + 'px');
+  c.style.setProperty('--kbw', Math.floor(r.lay === 'lay-kside' ? W - tvw - gap : r.kbw) + 'px');
+  $('membrane').style.setProperty('--kh', r.kh + 'px');
+  c.classList.add(r.lay);
 }
 function planGame(W, H) {
   const gap = 12, keysColH = 3 * 40 + 2 * 8, keysRowW = 44 + 44 + 76 + 2 * 8;   // the 1 / 2 / ENTER buttons
@@ -728,9 +771,30 @@ function planGame(W, H) {
   }
   return { tvw, lay, pad, fire, keysRow, rowH };
 }
+/* Touch joystick or keyboard under the screen. Connecting a controller on a touch device switches to the
+   keyboard (the controller does the joystick); disconnecting it brings the touch joystick back. */
+let ctlView = 'pad';
+const kbWrap = $('kbWrap'), kbHome = kbWrap.parentNode;
+function placeKeyboard() {
+  const inCon = ctlView === 'keys' && (!!gameMode || !$('touchpad').hidden);
+  if (inCon && kbWrap.parentNode !== consoleEl) consoleEl.insertBefore(kbWrap, $('touchpad').nextSibling);
+  else if (!inCon && kbWrap.parentNode !== kbHome) kbHome.append(kbWrap);
+  consoleEl.classList.toggle('kbview', inCon);
+  $('membrane').classList.toggle('compact', inCon && !!gameMode);
+  if (!(inCon && gameMode)) $('membrane').style.removeProperty('--kh');
+  $('kbAway').hidden = !inCon;
+  const label = ctlView === 'keys' ? 'Joystick' : 'Keyboard';
+  $('btnGameKeys').textContent = label; $('btnKeys').textContent = label;
+  $('btnKeys').hidden = $('touchpad').hidden;
+  $('btnKeys').setAttribute('aria-pressed', ctlView === 'keys');
+}
+function setCtlView(v) { if (v === ctlView) return; ctlView = v; setGameClasses(); }
+$('btnGameKeys').onclick = () => setCtlView(ctlView === 'keys' ? 'pad' : 'keys');
+$('btnKeys').onclick = () => setCtlView(ctlView === 'keys' ? 'pad' : 'keys');
 let layoutQueued = false;
 function queueLayout() { if (layoutQueued) return; layoutQueued = true; requestAnimationFrame(() => { layoutQueued = false; layoutGame(); }); }
 function setGameClasses() {
+  placeKeyboard();
   consoleEl.classList.toggle('game', !!gameMode);
   consoleEl.classList.toggle('notouch', $('touchpad').hidden);
   document.body.classList.toggle('gaming', !!gameMode);

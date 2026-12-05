@@ -170,16 +170,16 @@ summary { cursor: pointer; font-size: 13px; color: var(--ink); }
    NUMERIC / FUNCTION-INPUT-RESET / ALPHA groups, red reset key, striped space bar.
    Columns are half a key wide so the alpha rows can be staggered like the real thing. */
 .kb-wrap { container-type: inline-size; }
-.membrane { --cols: 20; --kh: clamp(34px, calc(100cqw / var(--cols) * 1.5), 50px); display: grid; grid-template-columns: 8px repeat(var(--cols), minmax(0, 1fr)) 8px;
+.membrane { --lr: 12px; --br: 9px; --gr: 4px; --km: 3px; --cols: 20; --kh: clamp(34px, calc(100cqw / var(--cols) * 1.5), 50px); display: grid; grid-template-columns: 8px repeat(var(--cols), minmax(0, 1fr)) 8px;
   column-gap: clamp(2px, .5cqw, 5px); row-gap: 0; max-width: 860px; margin-inline: auto; padding: 8px 4px 10px; border-radius: 12px;
   background: radial-gradient(120% 90% at 50% 0%, #26262a, #111113 70%); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(0,0,0,.4);
   user-select: none; -webkit-user-select: none; }
 .membrane.g74 { --cols: 24; }
-.kgrp { grid-column: 1 / -1; border: 1.5px solid #d9d9d4; border-radius: 9px; margin-top: 6px; pointer-events: none; }
+.kgrp { grid-column: 1 / -1; border: 1.5px solid #d9d9d4; border-radius: 9px; margin-top: calc(var(--lr) / 2); pointer-events: none; }
 .kgrp.red { border-color: #d8352a; }
-.klbl { align-self: start; justify-self: center; z-index: 1; padding: 0 clamp(3px, 1cqw, 6px); background: #19191b; color: #ecece6; font: 700 clamp(7px, 2cqw, 9px)/12px var(--f-display); letter-spacing: clamp(.06em, .4cqw, .16em); pointer-events: none; white-space: nowrap; }
+.klbl { align-self: start; justify-self: center; z-index: 1; padding: 0 clamp(3px, 1cqw, 6px); background: #19191b; color: #ecece6; font: 700 clamp(7px, 2cqw, 9px)/var(--lr) var(--f-display); letter-spacing: clamp(.06em, .4cqw, .16em); pointer-events: none; white-space: nowrap; }
 .klbl.red { color: #ef4b3c; }
-.key { position: relative; z-index: 1; height: var(--kh); margin: 3px 0; min-width: 0; border-radius: 7px; border: none; padding: 0; cursor: pointer; touch-action: none;
+.key { position: relative; z-index: 1; height: var(--kh); margin: var(--km) 0; min-width: 0; border-radius: 7px; border: none; padding: 0; cursor: pointer; touch-action: none;
   background: linear-gradient(#f4f4ef, #dcdcd5); color: #1b1b1f; font: 600 clamp(11px, 2.6cqw, 16px)/1 var(--f-display);
   box-shadow: inset 0 -2px 0 rgba(0,0,0,.18), 0 1px 0 rgba(0,0,0,.6); display: grid; place-items: center; overflow: hidden; }
 .key.sm { font-size: clamp(7px, 1.55cqw, 11px); letter-spacing: .02em; }
@@ -187,7 +187,7 @@ summary { cursor: pointer; font-size: 13px; color: var(--ink); }
 .key.down { background: var(--amber); transform: translateY(1px); box-shadow: inset 0 -1px 0 rgba(0,0,0,.2); }
 .key.reset { background: linear-gradient(#e8402f, #c32a1d); color: #fff; font-size: clamp(12px, 2.8cqw, 18px); }
 .key.reset.down { background: #ff6a4f; }
-.key.space { background: repeating-linear-gradient(90deg, #d9d9d4 0 2px, transparent 2px 5px); box-shadow: none; border-radius: 3px; height: calc(var(--kh) * .62); margin-top: 8px; }
+.key.space { background: repeating-linear-gradient(90deg, #d9d9d4 0 2px, transparent 2px 5px); box-shadow: none; border-radius: 3px; height: calc(var(--kh) * .62); margin-top: calc(var(--km) + 5px); }
 .key.space b { padding: 3px 14%; border: 1.5px solid #f2f2ec; border-radius: 3px; background: #19191b; color: #f2f2ec; font: 700 clamp(8px, 1.8cqw, 11px)/1 var(--f-display); letter-spacing: .14em; }
 .key.space.down { background: repeating-linear-gradient(90deg, var(--amber) 0 2px, transparent 2px 5px); }
 .key.space.down b { border-color: var(--amber); color: var(--amber); }
@@ -247,6 +247,23 @@ body.gaming { overflow: hidden; }
 .console.game.lay-fold { display: block; }
 .console.game.lay-fold .tv { position: absolute; top: var(--tvtop); left: var(--tvleft); width: var(--tvw); height: var(--tvh); }
 .console.game.lay-fold .tv canvas { width: 100%; height: 100%; aspect-ratio: auto; }
+/* keyboard in place of the touch joystick (Keyboard button, or automatically when a controller is connected) */
+.console.kbview .touchpad { display: none !important; }
+.console.kbview > .kb-wrap { min-width: 0; }
+.membrane.compact { --lr: 10px; --br: 4px; --gr: 2px; --km: 2px; max-width: none; width: 100%; margin-inline: 0; box-sizing: border-box; padding: 4px 2px 5px; }
+.game-keys { display: none; }
+.console.game .game-keys { display: inline-flex; align-items: center; position: absolute; z-index: 3; height: 40px; min-height: 0; padding: 0 14px; border-radius: 20px; font-weight: 600;
+  top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(104px + env(safe-area-inset-right, 0px)); background: rgba(28,30,36,.72); }
+.console.game .game-port { min-width: 88px; justify-content: center; }
+.console.game.lay-kbelow > .kb-wrap { width: var(--kbw); justify-self: center; }
+.console.game.lay-kside { grid-template-columns: var(--tvw) var(--kbw); justify-content: center; align-items: center; column-gap: 12px; }
+.console.game.lay-kside .tv { grid-column: 1; grid-row: 1; }
+.console.game.lay-kside > .kb-wrap { grid-column: 2; grid-row: 1; }
+.console.game.lay-fold > .kb-wrap { position: absolute; top: var(--ctltop); height: var(--ctlh); left: var(--kbleft); right: var(--kbright); display: flex; flex-direction: column; justify-content: center; }
+.console.game.lay-fold.kbview .game-exit { top: var(--ctltop); left: var(--bcl); }
+.console.game.lay-fold.kbview .game-port { top: calc(var(--ctltop) + 48px); left: var(--bcl); right: auto; }
+.console.game.lay-fold.kbview .game-keys { top: calc(var(--ctltop) + 96px); left: var(--bcl); right: auto; width: 88px; padding: 0; justify-content: center; }
+.console.game.lay-fold:not(.kbview) .game-keys { top: var(--btntop); left: calc(50% + 76px); right: auto; }
 .console.game.lay-fold .game-exit { top: var(--btntop); left: calc(50% - 72px); }
 .console.game.lay-fold .game-port { top: var(--btntop); left: calc(50% - 20px); right: auto; }
 .console.game.lay-fold .touchpad { position: absolute; top: var(--ctltop); height: var(--ctlh); width: auto; max-width: none; padding: 0;
@@ -305,6 +322,7 @@ body.gaming { overflow: hidden; }
     <section class="console" id="console" aria-label="Console">
       <button class="btn game-exit" id="btnExitGame" type="button" title="Exit play mode"><span aria-hidden="true">✕</span><span class="sr-only">Exit play mode</span></button>
       <button class="btn game-port" id="btnGamePort" type="button" title="Tap to switch joystick">Joy 1+2</button>
+      <button class="btn game-keys" id="btnGameKeys" type="button" title="Switch between the touch joystick and the keyboard">Keyboard</button>
       <div class="tv scan" id="tv">
         <canvas id="screen" width="320" height="240" aria-label="Game screen"></canvas>
         <canvas id="crt" aria-label="Game screen" hidden></canvas>
@@ -325,6 +343,7 @@ body.gaming { overflow: hidden; }
           <button class="seg-b" id="btnPort2" type="button" aria-pressed="true" title="Your controls drive joystick 2">2</button>
         </div>
         <button class="btn" id="btnMute" type="button" aria-pressed="false">Sound on</button>
+        <button class="btn" id="btnKeys" type="button" hidden title="Show the keyboard or the touch joystick under the screen">Keyboard</button>
         <button class="btn" id="btnFull" type="button">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg><span id="fullLabel">Full screen</span></button>
       </div>
@@ -410,7 +429,8 @@ body.gaming { overflow: hidden; }
   <section class="kbd-panel" aria-labelledby="hKbd">
       <details class="fold" open data-mobile-closed><summary><h2 id="hKbd">Alphanumeric keyboard</h2></summary><div class="fold-body">
         <p class="hint">Your computer keyboard types here too. <kbd>Backspace</kbd> is CLEAR, <kbd>F1</kbd> and <kbd>F2</kbd> are YES and NO. The G7400 layout adds Shift, Lock, Cntl, Esc, Break and Ret.</p>
-        <div class="kb-wrap"><div class="membrane" id="membrane" role="group" aria-label="Videopac keyboard"></div></div>
+        <p class="hint" id="kbAway" hidden>The keyboard is showing under the game screen. Tap Joystick there to bring the touch controls back.</p>
+        <div class="kb-wrap" id="kbWrap"><div class="membrane" id="membrane" role="group" aria-label="Videopac keyboard"></div></div>
       </div></details>
     </section>
   </main>
@@ -435,6 +455,7 @@ body.gaming { overflow: hidden; }
         <li>Keyboard, player 2: <kbd>Numpad 8 4 6 2</kbd>, fire with <kbd>Numpad 0</kbd>.</li>
         <li>Phones and tablets: on-screen stick and fire button. Turn the phone sideways, or tap Play mode, to fill the screen.</li>
         <li>iPhone Duo and other folding phones: half-fold the phone with the bottom half flat to get the picture on top and the controls below. See Half-folded layout under Display and sound.</li>
+        <li>Keyboard button (next to Sound, or at the top in play mode): swaps the touch joystick for the full Videopac keyboard under the screen and back. It switches to the keyboard by itself when you connect a controller on a phone or tablet. On a half-folded iPhone Duo the keyboard fills the bottom half.</li>
         <li>Some games read joystick 2. Use the Joystick 1 / 2 switch next to Sound, or the Joy button in the top-right corner in play mode. When both are lit, your controls drive both joysticks.</li>
       </ul>
     </div></details>
@@ -1821,7 +1842,7 @@ function buildKeyboard() {
   let r = 1;
   L.groups.forEach((g, gi) => {
     const top = r;
-    rows.push('12px'); r++;                                     // label row; the frame's top edge runs through it
+    rows.push('var(--lr)'); r++;                                     // label row; the frame's top edge runs through it
     for (const keys of g.rows) {
       for (const [k, c0, w, txt] of keys) {
         const b = document.createElement('button');
@@ -1856,7 +1877,7 @@ function buildKeyboard() {
       }
       rows.push('auto'); r++;
     }
-    rows.push('9px'); r++;                                      // inside bottom margin of the frame
+    rows.push('var(--br)'); r++;                                      // inside bottom margin of the frame
     const f = document.createElement('div');
     f.className = 'kgrp' + (g.red ? ' red' : ''); f.style.gridArea = top + ' / 1 / ' + r + ' / -1';
     m.append(f);
@@ -1865,7 +1886,7 @@ function buildKeyboard() {
       s.className = 'klbl' + (g.red ? ' red' : ''); s.textContent = t; s.style.gridArea = top + ' / ' + (c0 + 1) + ' / ' + (top + 1) + ' / ' + (c1 + 2);
       m.append(s);
     }
-    if (gi < L.groups.length - 1) { rows.push('4px'); r++; }
+    if (gi < L.groups.length - 1) { rows.push('var(--gr)'); r++; }
   });
   m.style.gridTemplateRows = rows.join(' ');
   for (const k of heldKeys.keys()) keyVisual(k);
@@ -1937,7 +1958,11 @@ function readPads() {
   for (const k of nowKeys) if (!padKeyHeld.has(k)) { padKeyHeld.add(k); keyDown(k, 'pad'); }
   for (const k of [...padKeyHeld]) if (!nowKeys.has(k)) { padKeyHeld.delete(k); keyUp(k, 'pad'); }
   const names = pads.slice(0, 2).map(p => p.id.replace(/\(.*$/, '').replace(/\s+/g, ' ').trim());
-  if (names.join('|') !== padNames.join('|')) { padNames = names; updatePadUi(); }
+  if (names.join('|') !== padNames.join('|')) {
+    const had = padNames.length > 0;
+    padNames = names; updatePadUi();
+    if (isTouchDevice() && had !== names.length > 0) setCtlView(names.length ? 'keys' : 'pad');
+  }
   return bits;
 }
 window.addEventListener('gamepadconnected', e => { toast('Controller connected: ' + e.gamepad.id.split('(')[0].trim()); });
@@ -2122,6 +2147,11 @@ function layoutFold(c, s) {
   set('--ctltop', ctlTop); set('--ctlh', ctlH); set('--pad', pad); set('--fire', fire);
   set('--btntop', ctlTop + Math.max(0, ctlH / 2 - 20 - 56));   // exit and joystick buttons above the 1 / 2 / ENTER keys
   c.classList.add('lay-fold');
+  if (c.classList.contains('kbview')) {
+    // keyboard across the bottom half; exit, joystick and keyboard buttons stacked in a column on its left
+    set('--bcl', inL + 10); set('--kbleft', inL + 10 + 88 + 10); set('--kbright', inR + 8);
+    fitKeyboard(ctlH - 4, 64);
+  }
   c.dataset.fold = s.source;
 }
 /* Sizes the play-mode layout for the current screen. Two arrangements are compared and the one
@@ -2129,7 +2159,7 @@ function layoutFold(c, s) {
    sideways; 'below' (controls under the picture) suits portrait and near-square screens. */
 function layoutGame() {
   const c = consoleEl;
-  c.classList.remove('lay-side', 'lay-below', 'keys-row', 'lay-fold');
+  c.classList.remove('lay-side', 'lay-below', 'keys-row', 'lay-fold', 'lay-kbelow', 'lay-kside');
   delete c.dataset.fold;
   if (!gameMode) return;
   c.style.setProperty('--topres', '0px');
@@ -2138,11 +2168,12 @@ function layoutGame() {
   const cs = getComputedStyle(c);
   const W = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const fullH = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (c.classList.contains('kbview')) { layoutKeys(c, W, fullH - 48); return; }
   let r = planGame(W, fullH);
   // The exit button (top left) and joystick switch (top right) sit in the corners. If the picture
   // leaves no margin beside them and no room above it, reserve a strip at the top so they never cover the game.
   const content = r.tvw * 0.75 + (r.lay === 'lay-below' ? r.rowH + 12 : 0);
-  if ((W - r.tvw) / 2 < 104 && (fullH - content) / 2 < 48) {
+  if ((W - r.tvw) / 2 < 200 && (fullH - content) / 2 < 48) {   // room for the corner buttons
     r = planGame(W, fullH - 48);
     c.style.setProperty('--topres', '48px');
   }
@@ -2154,6 +2185,39 @@ function layoutGame() {
   c.style.setProperty('--roww', Math.min(W, Math.max(tvw, 2 * pad + 120)) + 'px');
   if (lay) c.classList.add(lay);
   c.classList.toggle('keys-row', keysRow);
+}
+/* Keyboard height is a straight line in the key height (--kh): measure it at two key heights and solve. */
+function keyboardLine() {
+  const m = $('membrane'), h = kh => { m.style.setProperty('--kh', kh + 'px'); return m.offsetHeight; };
+  const a = h(20), b = h(40), slope = (b - a) / 20;
+  return { slope, over: a - 20 * slope };
+}
+function fitKeyboard(availH, maxKh) {
+  const { slope, over } = keyboardLine();
+  const kh = Math.max(20, Math.min(maxKh, Math.floor((availH - over) / slope)));
+  $('membrane').style.setProperty('--kh', kh + 'px');
+  return kh;
+}
+/* Play mode with the keyboard instead of the touch joystick: keyboard under the picture (portrait) or
+   beside it (phones held sideways), whichever leaves the bigger picture with keys still easy to hit. */
+function layoutKeys(c, W, H) {
+  c.style.setProperty('--topres', '48px');
+  const cols = KB_LAYOUTS[kbLayout || 'g7000'].cols, { slope, over } = keyboardLine(), gap = 12;
+  const khBelow = Math.max(26, Math.min(44, Math.round(W / cols * 1.2)));
+  const below = { lay: 'lay-kbelow', tvw: Math.min(W, (H - (over + slope * khBelow) - gap) * 4 / 3), kbw: W, kh: khBelow };
+  let side = null;
+  const sTv = Math.min(H * 4 / 3, W - (cols * 15 + 12) - gap);
+  if (sTv > 0) {
+    const kbw = W - sTv - gap, kh = Math.min(46, Math.floor((H - over) / slope), Math.round(kbw / cols * 1.4));
+    if (kh >= 24) side = { lay: 'lay-kside', tvw: sTv, kbw, kh };
+  }
+  if (below.tvw >= W) below.kh = Math.max(khBelow, Math.min(48, Math.floor((H - W * 0.75 - gap - over) / slope)));   // spare height: bigger keys
+  const r = side && side.tvw > below.tvw + 20 ? side : below;
+  const tvw = Math.max(120, Math.floor(r.tvw));
+  c.style.setProperty('--tvw', tvw + 'px');
+  c.style.setProperty('--kbw', Math.floor(r.lay === 'lay-kside' ? W - tvw - gap : r.kbw) + 'px');
+  $('membrane').style.setProperty('--kh', r.kh + 'px');
+  c.classList.add(r.lay);
 }
 function planGame(W, H) {
   const gap = 12, keysColH = 3 * 40 + 2 * 8, keysRowW = 44 + 44 + 76 + 2 * 8;   // the 1 / 2 / ENTER buttons
@@ -2178,9 +2242,30 @@ function planGame(W, H) {
   }
   return { tvw, lay, pad, fire, keysRow, rowH };
 }
+/* Touch joystick or keyboard under the screen. Connecting a controller on a touch device switches to the
+   keyboard (the controller does the joystick); disconnecting it brings the touch joystick back. */
+let ctlView = 'pad';
+const kbWrap = $('kbWrap'), kbHome = kbWrap.parentNode;
+function placeKeyboard() {
+  const inCon = ctlView === 'keys' && (!!gameMode || !$('touchpad').hidden);
+  if (inCon && kbWrap.parentNode !== consoleEl) consoleEl.insertBefore(kbWrap, $('touchpad').nextSibling);
+  else if (!inCon && kbWrap.parentNode !== kbHome) kbHome.append(kbWrap);
+  consoleEl.classList.toggle('kbview', inCon);
+  $('membrane').classList.toggle('compact', inCon && !!gameMode);
+  if (!(inCon && gameMode)) $('membrane').style.removeProperty('--kh');
+  $('kbAway').hidden = !inCon;
+  const label = ctlView === 'keys' ? 'Joystick' : 'Keyboard';
+  $('btnGameKeys').textContent = label; $('btnKeys').textContent = label;
+  $('btnKeys').hidden = $('touchpad').hidden;
+  $('btnKeys').setAttribute('aria-pressed', ctlView === 'keys');
+}
+function setCtlView(v) { if (v === ctlView) return; ctlView = v; setGameClasses(); }
+$('btnGameKeys').onclick = () => setCtlView(ctlView === 'keys' ? 'pad' : 'keys');
+$('btnKeys').onclick = () => setCtlView(ctlView === 'keys' ? 'pad' : 'keys');
 let layoutQueued = false;
 function queueLayout() { if (layoutQueued) return; layoutQueued = true; requestAnimationFrame(() => { layoutQueued = false; layoutGame(); }); }
 function setGameClasses() {
+  placeKeyboard();
   consoleEl.classList.toggle('game', !!gameMode);
   consoleEl.classList.toggle('notouch', $('touchpad').hidden);
   document.body.classList.toggle('gaming', !!gameMode);

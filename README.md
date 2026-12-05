@@ -9,6 +9,7 @@ A browser emulator for the Philips Videopac G7000 and G7400 (Magnavox Odyssey² 
 - Intel 8048 CPU, with bank-switched cartridges up to 16 KB
 - Intel 8244/8245 video and sound chip: grid, characters, quads, sprites, collisions and sound
 - EF9340/41 text and graphics chip of the G7400, used by Videopac+ games
+- Keyboard button that swaps the touch joystick for the keyboard under the screen (automatic when a controller connects on a phone; fills the bottom half on a half-folded iPhone Duo)
 - On-screen keyboard laid out like the real console: the G7000 / Odyssey² membrane (NUMERIC, FUNCTION, INPUT, RESET and ALPHA groups), or the G7400 version with its twelve extra keys and second legends, picked from the BIOS; both joystick ports
 
 ## Using it
