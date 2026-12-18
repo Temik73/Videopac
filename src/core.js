@@ -340,7 +340,7 @@ class Videopac {
     this.ram.fill(0); this.vdc.fill(0); this.extRam.fill(0);
     this.intActive = 0; this.xpend = false; this.line = 0; this.hpos = 0; this.inVbl = false;
     this.coltab.fill(0); this.xLatch = 0; this.yLatch = 0;
-    this.sndDiv = 0; this.sndCnt = 0; this.sndIrq = 0; this.level = 0; this.aPhase = 0;
+    this.sndDiv = 0; this.sndCnt = 0; this.sndIrq = 0; this.vblIrq = 0; this.level = 0; this.aPhase = 0;
     this.vpp.reset();
     this.fb.fill(this.pal32[0]);
     this.selectBank();
@@ -405,7 +405,7 @@ class Videopac {
         if (this.inVbl) d |= 0x08;
         if (this.hpos < this.cpl * 0.667) d |= 0x01;
         if (this.sndIrq) d |= 0x04;
-        this.sndIrq = 0;
+        this.sndIrq = 0; this.vblIrq = 0;                        // reading the status releases the /INT line
         return d;
       }
       case 0xA2: {
@@ -479,7 +479,10 @@ class Videopac {
     if (this.timer === 0) { this.tf = 1; if (this.tien) this.tirq = 1; }
   }
   doIrq(vec) { this.push(); this.savedMb = this.mb; this.mb = 0; this.inIrq = true; this.pc = vec; }
-  extIrq() { this.intActive = 6; this.xpend = true; }
+  extIrq() { this.intActive = 6; this.xpend = true; }           // short pulse: the per-line (horizontal) interrupt
+  /* The vertical blank and sound interrupts hold /INT low until the game reads the status register ($A1), as on
+     the real 8244/8245 (and in MAME). A game that is busy in its timer interrupt when the frame ends therefore
+     still gets its frame interrupt afterwards instead of losing it. */
 
   step() {
     const op = this.rom[this.pc];
@@ -567,7 +570,7 @@ class Videopac {
       case 0x80: case 0x81: this.A = this.extRead(ram[this.rr(op & 1)]); return 2; // MOVX A,@Ri
       case 0x83: this.pop(); return 2;                             // RET
       case 0x85: this.f0 = 0; return 1;
-      case 0x86: this.jcc(this.intActive > 0); return 2;           // JNI
+      case 0x86: this.jcc(this.intActive > 0 || this.vblIrq || this.sndIrq); return 2; // JNI
       case 0x88: this.imm(); return 2;                             // ORL BUS,#
       case 0x89: this.writeP1(this.p1 | this.imm()); return 2;
       case 0x8A: this.p2 |= this.imm(); return 2;
@@ -636,12 +639,12 @@ class Videopac {
     for (let line = 0; line < this.lines; line++) {
       this.line = line;
       if (line === 0) this.inVbl = false;
-      if (line === VP_VBL_LINE) { this.inVbl = true; this.extIrq(); }
+      if (line === VP_VBL_LINE) { this.inVbl = true; this.vblIrq = 1; }
       else if (this.vdc[0xA0] & 0x01) this.extIrq();             // horizontal (line) interrupt
       while (this.hpos < cpl) {
         let c = this.step();
         if (!this.inIrq) {
-          if (this.xien && this.xpend) { this.xpend = false; this.doIrq(3); c += 2; }
+          if (this.xien && (this.xpend || this.vblIrq || this.sndIrq)) { this.xpend = false; this.doIrq(3); c += 2; }
           else if (this.tien && this.tirq) { this.tirq = 0; this.doIrq(7); c += 2; }
         }
         this.hpos += c;
@@ -671,7 +674,7 @@ class Videopac {
         v[0xA7] = (r >> 16) & 0xFF; v[0xA8] = (r >> 8) & 0xFF; v[0xA9] = r & 0xFF;
         if (++this.sndCnt >= 24) {
           this.sndCnt = 0;
-          if ((v[0xA0] & 0x04) && !this.sndIrq) { this.sndIrq = 1; this.extIrq(); }
+          if ((v[0xA0] & 0x04) && !this.sndIrq) this.sndIrq = 1;
         }
       }
     }
@@ -794,7 +797,7 @@ class Videopac {
   getState() {
     const s = {};
     for (const k of ['pc', 'A', 'sp', 'cy', 'ac', 'f0', 'f1', 'bs', 'mb', 'savedMb', 'xien', 'tien', 'inIrq', 'tirq', 'tf',
-      'timer', 'tmode', 'presc', 'p1', 'p2', 'romLatch', 'intActive', 'hpos', 'xLatch', 'yLatch', 'sndDiv', 'sndCnt', 'sndIrq'])
+      'timer', 'tmode', 'presc', 'p1', 'p2', 'romLatch', 'intActive', 'hpos', 'xLatch', 'yLatch', 'sndDiv', 'sndCnt', 'sndIrq', 'vblIrq'])
       s[k] = this[k];
     s.ram = Array.from(this.ram); s.extRam = Array.from(this.extRam); s.vdc = Array.from(this.vdc); s.coltab = Array.from(this.coltab);
     s.vpp = this.vpp.getState(); s.cartCrc = this.cartCrc; s.biosCrc = this.biosCrc; s.region = this.region;

@@ -1,7 +1,15 @@
 <title>Videopac G7400 Emulator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* fonts are served with the site (SIL Open Font License), so the app needs no network to look right */
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/chakra-petch-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/chakra-petch-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/chakra-petch-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-sans-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/ibm-plex-sans-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/ibm-plex-sans-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/ibm-plex-mono-latin-500-normal.woff2) format('woff2'); }
+</style>
 <style>
 /* Layout: a console deck — CRT on the left, cartridge/controller/settings rack on the right,
    the membrane keyboard spanning underneath, the way the G7000/G7400 puts it below the slot. */
@@ -184,6 +192,8 @@ summary { cursor: pointer; font-size: 13px; color: var(--ink); }
 
 .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--shell-2); color: var(--ink); border: 1px solid var(--line);
   border-radius: 10px; padding: 10px 16px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.45); max-width: calc(100vw - 32px); z-index: 30; }
+.update-bar { position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 45; border: 1px solid var(--amber);
+  background: var(--shell-2); color: var(--amber); font: 600 13px var(--f-body); padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); cursor: pointer; }
 .toast.err { border-color: var(--danger); color: var(--danger); }
 
 /* folding panels: open on desktop, folded on phones */
@@ -404,6 +414,7 @@ body.gaming { overflow: hidden; }
         <label class="field" for="optRegion"><span>TV standard</span>
           <select id="optRegion"><option value="auto">Auto, like RetroArch</option><option value="PAL">PAL, 50 Hz (European Videopac)</option><option value="NTSC">NTSC, 60 Hz (Odyssey²)</option></select></label>
         <p class="hint">Auto runs NTSC at 60 Hz with the G7000 / Odyssey² BIOS and PAL at 50 Hz with the G7400 BIOS, as RetroArch does. A European G7000 really ran at 50 Hz: choose PAL for that.</p>
+        <label class="check"><input type="checkbox" id="optResume"><span>Continue where I left off when the app opens again</span></label>
         <label class="check"><input type="checkbox" id="optShowFps"><span>Show the frame rate on the picture</span></label>
         <label class="field" for="optPlus"><span>Videopac+ chip</span>
           <select id="optPlus"><option value="auto">Auto, from BIOS</option><option value="on">On (G7400)</option><option value="off">Off (G7000)</option></select></label>

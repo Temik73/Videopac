@@ -1,6 +1,18 @@
 <script>
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => {
+    const hadWorker = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then(reg => reg.update()).catch(() => {});
+    // a new release finished installing in the background: offer to switch to it
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadWorker || document.getElementById('updateBar')) return;
+      const b = document.createElement('button');
+      b.id = 'updateBar'; b.type = 'button'; b.className = 'update-bar';
+      b.textContent = 'A new version is ready. Tap to reload.';
+      b.onclick = () => location.reload();
+      document.body.append(b);
+    });
+  });
 }
 </script>
 </body>

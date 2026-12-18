@@ -63,7 +63,7 @@ const JOY_CODES = {
 /* ---------------- settings ---------------- */
 const PAD_BUTTONS = [['A', 0], ['B', 1], ['X', 2], ['Y', 3], ['LB', 4], ['RB', 5], ['LT', 6], ['RT', 7], ['Select', 8], ['Start', 9]];
 const DEFAULT_MAP = { 0: 'fire', 1: 'fire', 2: 'fire', 3: 'fire', 4: 3, 5: 4, 6: 46, 7: 47, 8: 2, 9: 1 };
-const S = Object.assign({ tv: 'auto', showFps: false, plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldFix: 0, look: 'crt', vol: 70, both: true, swap: false,
+const S = Object.assign({ tv: 'auto', showFps: false, resume: true, plus: 'auto', kbd: 'auto', glow: true, touch: 'auto', fold: 'auto', foldFit: 'fill', foldFix: 0, look: 'crt', vol: 70, both: true, swap: false,
   spaceFire: true, map: DEFAULT_MAP }, store.get('vp.settings', {}));
 S.map = Object.assign({}, DEFAULT_MAP, S.map);
 for (const n in S.map) if (S.map[n] === 10 || S.map[n] === 11) S.map[n] += 34;   // old YES/NO codes -> Y/N lines
@@ -228,31 +228,55 @@ window.addEventListener('drop', e => e.preventDefault());
      API is used where present, otherwise a silent looping <audio> element does the same job.
    - Samples go to an AudioWorklet; ScriptProcessor is only a fallback (unreliable in Safari). */
 let actx = null, muted = false, workletPort = null, spNode = null, outReady = false, silentEl = null;
-const RING = 16384, ring = new Float32Array(RING);
-let rHead = 0, rTail = 0, lastOut = 0, hpX = 0, hpY = 0, lp = 0;
-const WORKLET_SRC = `
+let spRing = null, hpX = 0, hpY = 0, lp = 0;
+/* Sound buffer with dynamic rate control. The emulator delivers one frame of samples at a time, paced by the screen;
+   the sound card consumes them at its own clock. Instead of dropping samples when the two drift apart (an audible
+   click), the reader plays up to 0.5% faster when too much is queued and slower when too little: a pitch change
+   nobody can hear. Shared by the AudioWorklet and the ScriptProcessor fallback. */
+class DrcRing {
+  constructor(rate) {
+    this.n = 32768; this.buf = new Float32Array(this.n); this.h = 0; this.pos = 0; this.last = 0;
+    this.target = Math.round(rate * 0.06); this.started = false;
+  }
+  fill() { return (this.h - Math.floor(this.pos) + this.n) % this.n; }
+  write(d, len) {
+    const b = this.buf, n = this.n; let h = this.h;
+    for (let i = 0; i < len; i++) { b[h] = d[i]; h = (h + 1) % n; }
+    this.h = h;
+    if (this.fill() > this.target * 6) this.pos = (h - this.target + n) % n;   // far behind (page was hidden): skip ahead once
+  }
+  read(o) {
+    const b = this.buf, n = this.n;
+    let fill = this.fill();
+    if (!this.started && fill >= this.target) this.started = true;
+    const step = 1 + Math.max(-0.005, Math.min(0.005, (fill - this.target) / this.target * 0.01));
+    for (let i = 0; i < o.length; i++) {
+      if (this.started && fill > 2) {
+        const p = Math.floor(this.pos), f = this.pos - p, a = b[p];
+        this.last = a + (b[(p + 1) % n] - a) * f;
+        this.pos += step; if (this.pos >= n) this.pos -= n;
+        fill -= step;
+      } else { this.started = false; this.last *= 0.98; }        // ran dry: fade, then wait until the buffer is refilled
+      o[i] = this.last;
+    }
+  }
+}
+const WORKLET_SRC = DrcRing.toString() + `
 class VPOut extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.buf = new Float32Array(32768); this.h = 0; this.t = 0; this.last = 0;
-    this.port.onmessage = e => {
-      const d = e.data, b = this.buf, n = b.length; let h = this.h;
-      for (let i = 0; i < d.length; i++) { b[h] = d[i]; h = (h + 1) % n; }
-      this.h = h;
-      if ((h - this.t + n) % n > sampleRate * 0.15) this.t = (h - Math.floor(sampleRate * 0.05) + n) % n;
-    };
+    this.r = new DrcRing(sampleRate);
+    this.port.onmessage = e => { const { d, len } = e.data; this.r.write(d, len); this.port.postMessage(d, [d.buffer]); };
   }
   process(inputs, outputs) {
-    const out = outputs[0], o = out[0], b = this.buf, n = b.length;
-    for (let i = 0; i < o.length; i++) {
-      if (this.t !== this.h) { this.last = b[this.t]; this.t = (this.t + 1) % n; } else this.last *= 0.98;
-      o[i] = this.last;
-    }
-    for (let c = 1; c < out.length; c++) out[c].set(o);
+    const out = outputs[0];
+    this.r.read(out[0]);
+    for (let c = 1; c < out.length; c++) out[c].set(out[0]);
     return true;
   }
 }
 registerProcessor('vp-out', VPOut);`;
+const audioPool = [];     // sample buffers travel to the worklet and back, so no new buffer is made every frame
 
 function silentWavUrl() {
   const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -277,19 +301,16 @@ function buildOutput() {
     actx.audioWorklet.addModule(url).then(() => {
       const node = new AudioWorkletNode(actx, 'vp-out', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
       node.connect(actx.destination);
-      workletPort = node.port; outReady = true; updateSoundNote();
+      workletPort = node.port; workletPort.onmessage = e => { if (audioPool.length < 16) audioPool.push(e.data); };
+      outReady = true; updateSoundNote();
     }).catch(() => scriptOutput());
   } else scriptOutput();
 }
 function scriptOutput() {
+  spRing = new DrcRing(actx.sampleRate);
+  spRing.target = Math.round(actx.sampleRate * 0.1);    // ScriptProcessor asks in big blocks: keep more queued
   spNode = actx.createScriptProcessor(2048, 1, 1);      // kept referenced; Safari drops unreferenced nodes
-  spNode.onaudioprocess = ev => {
-    const out = ev.outputBuffer.getChannelData(0);
-    for (let i = 0; i < out.length; i++) {
-      if (rTail !== rHead) { lastOut = ring[rTail]; rTail = (rTail + 1) % RING; } else lastOut *= 0.98;
-      out[i] = lastOut;
-    }
-  };
+  spNode.onaudioprocess = ev => spRing.read(ev.outputBuffer.getChannelData(0));
   spNode.connect(actx.destination);
   outReady = true; updateSoundNote();
 }
@@ -319,20 +340,21 @@ function unlockAudio() {
 function pushAudio() {
   if (!actx || actx.state !== 'running' || !outReady) return;
   const n = emu.aLen, buf = emu.aBuf, g = muted || paused ? 0 : (S.vol / 100) * 0.35;
-  const chunk = new Float32Array(n);
+  let chunk = audioPool.pop();
+  if (!chunk || chunk.length < n) chunk = new Float32Array(Math.max(2048, n));
   for (let i = 0; i < n; i++) {
     const x = buf[i];
     hpY = x - hpX + 0.995 * hpY; hpX = x;          // remove DC
     lp += (hpY - lp) * 0.45;                        // soften the square wave edges
     chunk[i] = lp * g;
   }
-  if (workletPort) { workletPort.postMessage(chunk, [chunk.buffer]); return; }
-  if ((rHead - rTail + RING) % RING > actx.sampleRate * 0.15) rTail = (rHead - Math.floor(actx.sampleRate * 0.05) + RING) % RING;
-  for (let i = 0; i < n; i++) { ring[rHead] = chunk[i]; rHead = (rHead + 1) % RING; }
+  if (workletPort) { workletPort.postMessage({ d: chunk, len: n }, [chunk.buffer]); return; }
+  if (spRing) spRing.write(chunk, n);
+  audioPool.push(chunk);
 }
 ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(t => window.addEventListener(t, unlockAudio, { capture: true }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && actx && actx.state !== 'running') actx.resume().then(updateSoundNote, () => {}); updateSoundNote(); });
-window.vpAudioInfo = () => ({ state: actx ? actx.state : 'none', output: workletPort ? 'worklet' : spNode ? 'script' : 'none', rate: actx ? actx.sampleRate : 0 });
+window.vpAudioInfo = () => ({ state: actx ? actx.state : 'none', output: workletPort ? 'worklet' : spNode ? 'script' : 'none', rate: actx ? actx.sampleRate : 0, buffersReturned: audioPool.length });
 
 /* ---------------- input ---------------- */
 const kbJoy = [0, 0];
@@ -569,6 +591,7 @@ function pollInput() {
 function bindSelect(id, key, after) { const el = $(id); el.value = S[key]; el.onchange = () => { S[key] = el.value; saveSettings(); after && after(); }; }
 function bindCheck(id, key, after) { const el = $(id); el.checked = !!S[key]; el.onchange = () => { S[key] = el.checked; saveSettings(); after && after(); }; }
 bindSelect('optRegion', 'tv', () => { applyRegion(); toast(tvStandard() === 'PAL' ? 'PAL timing, 50 frames per second' : 'NTSC timing, 60 frames per second'); });
+bindCheck('optResume', 'resume', () => { if (!S.resume) store.del('vp.resume'); });
 bindCheck('optShowFps', 'showFps', () => { $('fpsNote').hidden = !S.showFps; });
 $('fpsNote').hidden = !S.showFps;
 bindSelect('optPlus', 'plus', () => { applyPlus(); emu.reset(); });
@@ -988,6 +1011,27 @@ function frame(t) {
   }
 }
 
+/* ---------------- continue where you left off ----------------
+   The game is saved when the page is hidden or closed (and every 30 seconds while playing), and restored the
+   next time the app opens with the same BIOS and cartridge. iPhone Safari may unload a page in the background,
+   so without this a game would restart from the title screen. */
+const resumeKey = () => hex(emu.biosCrc) + '.' + hex(emu.cartCrc);
+function saveResume() {
+  if (!S.resume || !realBios) return;
+  try { store.set('vp.resume', { key: resumeKey(), s: emu.getState() }); } catch (e) {}
+}
+function resumeGame() {
+  if (!S.resume || !realBios) return false;
+  const r = store.get('vp.resume', null);
+  if (!r || r.key !== resumeKey()) return false;
+  try { emu.setState(r.s); } catch (e) { return false; }
+  toast('Continuing where you left off. Press Reset to start over.');
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveResume(); });
+window.addEventListener('pagehide', saveResume);
+setInterval(() => { if (!paused && !document.hidden) saveResume(); }, 30000);
+
 /* ---------------- start ---------------- */
 try { const b = store.get('vp.bios', null); if (b) realBios = fromB64(b); if (realBios && realBios.length !== 1024) realBios = null; } catch (e) { realBios = null; }
 try { const r = store.get('vp.recent', []); if (r.length) { const d = fromB64(r[0].b64); const pr = new Videopac(); pr.loadCart(d); cart = { name: r[0].name, data: d, crc: pr.cartCrc }; } } catch (e) { cart = null; }
@@ -997,7 +1041,7 @@ setGameClasses();
 onOrientation();
 boot();
 updatePadUi();
-if (realBios) toast(cart ? 'Ready: ' + cart.name : 'BIOS ready. Insert a cartridge.');
+if (!resumeGame() && realBios) toast(cart ? 'Ready: ' + cart.name : 'BIOS ready. Insert a cartridge.');
 requestAnimationFrame(frame);
 setInterval(() => { if (!padNames.length) updatePadUi(); }, 2000);
 })();
